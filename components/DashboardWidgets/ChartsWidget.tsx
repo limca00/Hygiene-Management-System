@@ -94,7 +94,7 @@ export default function ChartsWidget({ records, selectedDate, selectedSection, s
     },
   };
 
-  /* ---- 7-Day Area Performance ---- */
+  /* ---- 7-Day Sub-area Performance ---- */
   const areaPerformanceData = useMemo(() => {
     const end = new Date(selectedDate);
     const start = new Date(end);
@@ -214,14 +214,14 @@ export default function ChartsWidget({ records, selectedDate, selectedSection, s
           Daily Shift Comparison
         </h3>
         <p style={{ color: '#475569', fontSize: '12px', margin: '0 0 14px' }}>
-          {selectedSection} section · {selectedDate}
+          {selectedSection} line · {selectedDate}
         </p>
         <div className="chart-container-mobile">
           <Bar data={shiftChartData} options={shiftChartOptions} />
         </div>
       </div>
 
-      {/* 7-Day Area Performance */}
+      {/* 7-Day Sub-area Performance */}
       <div style={{
         backgroundColor: '#1a2a3a',
         border: '1px solid #1e3a4a',
@@ -229,16 +229,16 @@ export default function ChartsWidget({ records, selectedDate, selectedSection, s
         padding: '16px',
       }}>
         <h3 style={{ color: '#00bcd4', fontSize: '15px', fontWeight: 700, margin: '0 0 4px' }}>
-          7-Day Area Performance
+          7-Day Sub-area Performance
         </h3>
         <p style={{ color: '#475569', fontSize: '12px', margin: '0 0 14px' }}>
-          {selectedSection} section · {selectedShift === 'All' ? 'All shifts' : `Shift ${selectedShift} (${SHIFT_TIMES[selectedShift]})`} · Last 7 days
+          {selectedSection} line · {selectedShift === 'All' ? 'All shifts' : `Shift ${selectedShift} (${SHIFT_TIMES[selectedShift]})`} · Last 7 days
         </p>
         <div className="chart-container-area">
           {!areaPerformanceData.hasAnyData ? (
             <div className="empty-state" style={{ height: '100%' }}>
               <div className="empty-state-icon">📊</div>
-              <p className="empty-state-text">No data available for this section yet.</p>
+              <p className="empty-state-text">No data available for this line yet.</p>
             </div>
           ) : (
             <Bar data={areaPerformanceData.chartData} options={areaChartOptions} />

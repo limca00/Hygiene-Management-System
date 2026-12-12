@@ -57,6 +57,10 @@ export interface FPR {
   shift: string;
   auditor: string;
   date: string;
+  areaId?: string;
+  checkpointName?: string; // missing on FPRs created before it was stored; see getFprCheckpoint
+  remarks?: string;
+  createdAt?: string;
 }
 
 export interface PriorityAlert {

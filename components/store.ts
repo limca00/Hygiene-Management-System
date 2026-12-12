@@ -18,24 +18,23 @@ export function useStore() {
     const loadData = async () => {
       setIsLoading(true);
       try {
-        const [auditsRes, alertsRes, openFprsRes, closedFprsRes, cobwebSchedulesRes, cobwebAuditsRes] = await Promise.all([
+        // All FPRs (open and closed) — the Reports tab needs the full history
+        const [auditsRes, alertsRes, fprsRes, cobwebSchedulesRes, cobwebAuditsRes] = await Promise.all([
           fetch(`${API_BASE_URL}/audits`),
           fetch(`${API_BASE_URL}/alerts`),
-          fetch(`${API_BASE_URL}/fprs?status=OPEN`),
-          fetch(`${API_BASE_URL}/fprs?status=CLOSED&limit=10`),
+          fetch(`${API_BASE_URL}/fprs`),
           fetch(`${API_BASE_URL}/cobweb-schedule`),
           fetch(`${API_BASE_URL}/cobweb-audit`)
         ]);
 
-        if (!auditsRes.ok || !alertsRes.ok || !openFprsRes.ok || !closedFprsRes.ok || !cobwebSchedulesRes.ok || !cobwebAuditsRes.ok) {
+        if (!auditsRes.ok || !alertsRes.ok || !fprsRes.ok || !cobwebSchedulesRes.ok || !cobwebAuditsRes.ok) {
           throw new Error('One or more API requests failed');
         }
 
-        const [auditsData, alertsData, openFprsData, closedFprsData, cobwebSchedulesData, cobwebAuditsData] = await Promise.all([
+        const [auditsData, alertsData, fprsData, cobwebSchedulesData, cobwebAuditsData] = await Promise.all([
           auditsRes.json(),
           alertsRes.json(),
-          openFprsRes.json(),
-          closedFprsRes.json(),
+          fprsRes.json(),
           cobwebSchedulesRes.json(),
           cobwebAuditsRes.json()
         ]);
@@ -43,9 +42,7 @@ export function useStore() {
         setRecords(Array.isArray(auditsData) ? auditsData : []);
         setAlerts(Array.isArray(alertsData) ? alertsData : []);
         
-        const openFprs = Array.isArray(openFprsData) ? openFprsData : [];
-        const closedFprs = Array.isArray(closedFprsData) ? closedFprsData : [];
-        setFprs([...openFprs, ...closedFprs]);
+        setFprs(Array.isArray(fprsData) ? fprsData : []);
 
         setCobwebSchedules(Array.isArray(cobwebSchedulesData) ? cobwebSchedulesData : []);
         setCobwebAudits(Array.isArray(cobwebAuditsData) ? cobwebAuditsData : []);
@@ -66,24 +63,16 @@ export function useStore() {
   // Never throws: the save that triggered it has already succeeded.
   const refreshTickets = async () => {
     try {
-      const [alertsRes, openFprsRes, closedFprsRes] = await Promise.all([
+      const [alertsRes, fprsRes] = await Promise.all([
         fetch(`${API_BASE_URL}/alerts`),
-        fetch(`${API_BASE_URL}/fprs?status=OPEN`),
-        fetch(`${API_BASE_URL}/fprs?status=CLOSED&limit=10`)
+        fetch(`${API_BASE_URL}/fprs`)
       ]);
-      if (!alertsRes.ok || !openFprsRes.ok || !closedFprsRes.ok) {
+      if (!alertsRes.ok || !fprsRes.ok) {
         throw new Error('One or more API requests failed');
       }
-      const [alertsData, openFprsData, closedFprsData] = await Promise.all([
-        alertsRes.json(),
-        openFprsRes.json(),
-        closedFprsRes.json()
-      ]);
+      const [alertsData, fprsData] = await Promise.all([alertsRes.json(), fprsRes.json()]);
       setAlerts(Array.isArray(alertsData) ? alertsData : []);
-      setFprs([
-        ...(Array.isArray(openFprsData) ? openFprsData : []),
-        ...(Array.isArray(closedFprsData) ? closedFprsData : [])
-      ]);
+      setFprs(Array.isArray(fprsData) ? fprsData : []);
     } catch (err) {
       console.error('Failed to refresh alerts/FPRs:', err);
     }

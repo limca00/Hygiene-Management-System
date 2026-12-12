@@ -1,19 +1,25 @@
 import React, { useState } from 'react';
 import { AlertCircle, PlusCircle, X } from 'lucide-react';
-import { SHIFT_TIMES, toLocalDateString } from '../../constants';
+import { SHIFT_TIMES, toLocalDateString, FPR_PEOPLE } from '../../constants';
 
 export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }: any) {
   const [modalOpen, setModalOpen] = useState(false);
   const [targetItem, setTargetItem] = useState<any>(null);
-  const [assignee, setAssignee] = useState('');
+  const [personChoice, setPersonChoice] = useState(''); // a name from FPR_PEOPLE, or 'Other'
+  const [otherName, setOtherName] = useState('');
+  const [remarks, setRemarks] = useState('');
   const [date, setDate] = useState('');
   const [assigneeError, setAssigneeError] = useState(false);
   const [dateError, setDateError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  const assignee = (personChoice === 'Other' ? otherName : personChoice).trim();
+
   const openAssignModal = (item: any) => {
     setTargetItem(item);
-    setAssignee('');
+    setPersonChoice('');
+    setOtherName('');
+    setRemarks('');
     setDate('');
     setAssigneeError(false);
     setDateError(false);
@@ -21,7 +27,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
   };
 
   const handleAssign = async () => {
-    const ae = !assignee.trim();
+    const ae = !assignee;
     const de = !date;
     setAssigneeError(ae);
     setDateError(de);
@@ -34,7 +40,10 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
         section: targetItem.section,
         issue: `${targetItem.checkpointName} - ${targetItem.reason || 'No description provided'}`,
         checkpointStatus: targetItem.status,
+        checkpointName: targetItem.checkpointName,
+        areaId: targetItem.areaId,
         assignPerson: assignee,
+        remarks: remarks.trim(),
         targetDate: date,
         status: 'OPEN',
         actionTaken: '',
@@ -89,7 +98,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
 
             return (
               <div
-                key={`${item.recordId}-${item.areaId}-${item.checkpointName}-${idx}`}
+                key={item.id}
                 style={{
                   backgroundColor: '#0d1b2a',
                   border: `1px solid ${isFail ? '#ef4444' : '#f59e0b'}`,
@@ -273,16 +282,33 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
             {/* Assign Person */}
             <div style={{ marginBottom: '14px' }}>
               <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
-                Assign Person
+                Assign FPR (First Person Responsible)
               </label>
-              <input
-                type="text"
-                placeholder="e.g. Saikumar"
-                value={assignee}
-                onChange={e => { setAssignee(e.target.value); setAssigneeError(false); }}
-                className={`mobile-input ${assigneeError ? 'input-error' : ''}`}
-              />
-              {assigneeError && <p className="validation-msg">Please enter the assignee name</p>}
+              <select
+                value={personChoice}
+                onChange={e => { setPersonChoice(e.target.value); setAssigneeError(false); }}
+                className={`mobile-input ${assigneeError && !personChoice ? 'input-error' : ''}`}
+              >
+                <option value="" disabled>Select a person…</option>
+                {FPR_PEOPLE.map(p => <option key={p} value={p}>{p}</option>)}
+                <option value="Other">Other</option>
+              </select>
+              {personChoice === 'Other' && (
+                <input
+                  type="text"
+                  placeholder="Enter name"
+                  value={otherName}
+                  autoFocus
+                  onChange={e => { setOtherName(e.target.value); setAssigneeError(false); }}
+                  className={`mobile-input ${assigneeError ? 'input-error' : ''}`}
+                  style={{ marginTop: '8px' }}
+                />
+              )}
+              {assigneeError && (
+                <p className="validation-msg">
+                  {personChoice === 'Other' ? 'Please enter the name' : 'Please select a person'}
+                </p>
+              )}
             </div>
 
             {/* Target Date */}
@@ -297,6 +323,20 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                 className={`mobile-input ${dateError ? 'input-error' : ''}`}
               />
               {dateError && <p className="validation-msg">Please select a target date</p>}
+            </div>
+
+            {/* Remarks (optional) */}
+            <div style={{ marginBottom: '20px' }}>
+              <label style={{ display: 'block', fontSize: '13px', fontWeight: 600, color: '#94a3b8', marginBottom: '6px' }}>
+                Remarks <span style={{ color: '#475569', fontWeight: 400 }}>(optional)</span>
+              </label>
+              <textarea
+                placeholder="Notes or instructions for the person assigned…"
+                value={remarks}
+                onChange={e => setRemarks(e.target.value)}
+                className="mobile-input"
+                style={{ minHeight: '72px', resize: 'vertical', lineHeight: '1.5' }}
+              />
             </div>
 
             {/* Actions */}

@@ -1,13 +1,17 @@
 import React, { useState, useMemo } from 'react';
 import { AuditRecord, FPR, PriorityAlert } from '../types';
-import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift } from '../constants';
-import { BarChart3, AlertCircle, History, Sparkles } from 'lucide-react';
+import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift, getFprCheckpoint } from '../constants';
+import { BarChart3, AlertCircle, History, Sparkles, FileText } from 'lucide-react';
 import PriorityAlertPanel from './DashboardWidgets/PriorityAlertPanel';
 import FPRTracker from './DashboardWidgets/FPRTracker';
 import SectionHealthCards from './DashboardWidgets/SectionHealthCards';
 import ChartsWidget from './DashboardWidgets/ChartsWidget';
 import AuditHistoryTable from './DashboardWidgets/AuditHistoryTable';
 import CobwebTrackerWidget from './DashboardWidgets/CobwebTrackerWidget';
+import ReportsTab from './DashboardWidgets/ReportsTab';
+import TicketFilterBar, { TicketFilters, DEFAULT_TICKET_FILTERS, matchesTicketFilters } from './DashboardWidgets/TicketFilterBar';
+
+const TICKET_DEFAULTS: TicketFilters = { ...DEFAULT_TICKET_FILTERS, status: 'PENDING' };
 
 interface DashboardProps {
   records: AuditRecord[];
@@ -35,9 +39,8 @@ export default function Dashboard({
   const [currentDate, setCurrentDate] = useState(() => getCurrentShift().date);
   const [currentShift, setCurrentShift] = useState<'All' | 'P' | 'Q' | 'R'>('All');
   const [currentSection, setCurrentSection] = useState<any>('BISCUIT');
-  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'history' | 'cobweb'>('analytics');
-
-
+  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'history' | 'reports' | 'cobweb'>('analytics');
+  const [ticketFilters, setTicketFilters] = useState<TicketFilters>(TICKET_DEFAULTS);
 
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -83,11 +86,17 @@ export default function Dashboard({
     return health;
   }, [selectedDateRecords, fprs]);
 
-  // Priority Alerts
+  // Priority Alerts (Tickets filters; date = audit date)
   const priorityItems = useMemo(() => {
-    let filteredItems = alerts.filter(i =>
-      i.section === currentSection && (currentShift === 'All' || i.shift === currentShift)
-    );
+    let filteredItems = alerts.filter(i => matchesTicketFilters(ticketFilters, {
+      date: i.date,
+      section: i.section,
+      shift: i.shift,
+      areaName: i.areaName,
+      checkpoint: i.checkpointName,
+      severity: i.status,
+      // unassigned: no FPR status or person yet
+    }));
     filteredItems.sort((a, b) => {
       if (a.status === 'FAIL' && b.status === 'PARTIAL') return -1;
       if (a.status === 'PARTIAL' && b.status === 'FAIL') return 1;
@@ -96,7 +105,27 @@ export default function Dashboard({
       return a.shift.localeCompare(b.shift);
     });
     return filteredItems;
-  }, [alerts, currentSection, currentShift]);
+  }, [alerts, ticketFilters]);
+
+  // FPRs (Tickets filters; date = audit date)
+  const ticketFprs = useMemo(() => fprs.filter(f => matchesTicketFilters(ticketFilters, {
+    date: f.date,
+    section: f.section,
+    shift: f.shift,
+    areaName: f.area,
+    checkpoint: getFprCheckpoint(f),
+    severity: f.checkpointStatus,
+    status: f.status,
+    person: f.assignPerson,
+  })), [fprs, ticketFilters]);
+
+  // Sub-areas present in tickets but not in AREAS (e.g. cobweb areas)
+  const extraSubAreas = useMemo(() => {
+    const known = new Set(AREAS.map(a => a.name));
+    return Array.from(new Set([...alerts.map(a => a.areaName), ...fprs.map(f => f.area)]))
+      .filter(a => a && !known.has(a));
+  }, [alerts, fprs]);
+  const knownPeople = useMemo(() => fprs.map(f => f.assignPerson), [fprs]);
 
   const sectionChips = (
     <div className="section-chips-row">
@@ -181,33 +210,36 @@ export default function Dashboard({
         <div style={{
           display: 'flex',
           borderTop: '1px solid #1a2a3a',
-          padding: '4px 16px 8px',
-          gap: '8px',
+          padding: '4px 8px 8px',
+          gap: '4px',
           backgroundColor: 'rgba(13, 27, 42, 0.95)',
         }}>
           {[
             { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} /> },
             { id: 'tickets', label: 'Tickets', icon: <AlertCircle size={16} /> },
             { id: 'history', label: 'History', icon: <History size={16} /> },
+            { id: 'reports', label: 'Reports', icon: <FileText size={16} /> },
             { id: 'cobweb', label: 'Cobweb', icon: <Sparkles size={16} /> }
           ].map(t => (
             <button
               key={t.id}
               onClick={() => setActiveTab(t.id as any)}
+              // Icon above label so all 5 tabs fit on a phone
               style={{
                 flex: 1,
+                minWidth: 0,
                 display: 'flex',
+                flexDirection: 'column',
                 alignItems: 'center',
                 justifyContent: 'center',
-                gap: '6px',
-                padding: '8px 4px',
-                minHeight: '38px',
+                gap: '3px',
+                padding: '6px 2px',
+                minHeight: '48px',
                 borderRadius: '8px',
                 border: 'none',
                 backgroundColor: activeTab === t.id ? 'rgba(0, 188, 212, 0.15)' : 'transparent',
                 color: activeTab === t.id ? '#00bcd4' : '#94a3b8',
                 fontWeight: 700,
-                fontSize: '13px',
                 cursor: 'pointer',
                 transition: 'all 0.15s ease',
                 fontFamily: 'Inter, sans-serif',
@@ -215,7 +247,7 @@ export default function Dashboard({
               }}
             >
               {t.icon}
-              <span>{t.label}</span>
+              <span className="tab-label">{t.label}</span>
             </button>
           ))}
         </div>
@@ -292,7 +324,7 @@ export default function Dashboard({
                   {/* Section — horizontally scrollable chips */}
                   <div>
                     <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Section
+                      Line
                     </label>
                     {sectionChips}
                   </div>
@@ -368,13 +400,21 @@ export default function Dashboard({
             {/* ════════ TICKETS TAB ════════ */}
             {activeTab === 'tickets' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                {sectionChips}
+                <TicketFilterBar
+                  filters={ticketFilters}
+                  onChange={setTicketFilters}
+                  defaults={TICKET_DEFAULTS}
+                  fields={['date', 'line', 'shift', 'subArea', 'checkpoint', 'severity', 'status', 'person']}
+                  dateLabel="Audit Date"
+                  extraSubAreas={extraSubAreas}
+                  knownPeople={knownPeople}
+                />
                 <PriorityAlertPanel
                   items={priorityItems}
                   chronicIssues={chronicIssues}
                   onAssignFpr={onAddFpr /* removes the alert only once the FPR is saved */}
                 />
-                <FPRTracker fprs={fprs} onUpdate={onUpdateFpr} selectedSection={currentSection} />
+                <FPRTracker fprs={ticketFprs} onUpdate={onUpdateFpr} />
               </div>
             )}
 
@@ -384,6 +424,11 @@ export default function Dashboard({
                 {sectionChips}
                 <AuditHistoryTable records={records} selectedSection={currentSection} />
               </div>
+            )}
+
+            {/* ════════ REPORTS TAB ════════ */}
+            {activeTab === 'reports' && (
+              <ReportsTab fprs={fprs} onUpdateFpr={onUpdateFpr} />
             )}
 
             {/* ════════ COBWEB TAB ════════ */}

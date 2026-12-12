@@ -16,7 +16,10 @@ const FprSchema = new mongoose.Schema({
     shift: { type: String },
     auditor: { type: String },
     date: { type: String },
-    alertId: { type: String } // PriorityAlert this FPR was raised from
+    alertId: { type: String }, // PriorityAlert this FPR was raised from
+    areaId: { type: String },
+    checkpointName: { type: String },
+    remarks: { type: String, default: '' } // notes from the person assigning the FPR
 }, { timestamps: true, id: false });
 
 FprSchema.index({ status: 1, createdAt: -1 });

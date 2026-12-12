@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight } from 'lucide-react';
-import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift } from '../constants';
+import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift, CLEANING_FREQUENCY, AREA_EQUIPMENT } from '../constants';
 import { SectionName, CheckpointResult, AreaAudit, CheckpointStatus } from '../types';
 
 interface GeneralInfo {
@@ -163,7 +163,7 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
   };
 
   /* ── Step breadcrumb ── */
-  const steps = ['Info', 'Section', 'Area', 'Audit'];
+  const steps = ['Info', 'Line', 'Sub-area', 'Audit'];
 
   /* ── Shared input style ── */
   const inputStyle: React.CSSProperties = {
@@ -324,7 +324,7 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
             </button>
 
             <p style={{ fontSize: '13px', color: '#64748b', marginBottom: '16px' }}>
-              Select the section you are auditing:
+              Select the line you are auditing:
             </p>
 
             <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '12px' }}>
@@ -351,7 +351,7 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
                   >
                     <span style={{ fontSize: '15px', fontWeight: 800, color: '#e2e8f0' }}>{s}</span>
                     <span style={{ fontSize: '11px', color: '#475569' }}>
-                      {AREAS.filter(a => a.section === s).length} areas
+                      {AREAS.filter(a => a.section === s).length} sub-areas
                     </span>
                   </button>
                 );
@@ -369,11 +369,11 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
               onClick={() => setStep(2)}
               style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', marginBottom: '16px', padding: 0, fontFamily: 'Inter, sans-serif' }}
             >
-              <ArrowLeft size={16} /> Back to Sections
+              <ArrowLeft size={16} /> Back to Lines
             </button>
 
             <h3 style={{ color: '#00bcd4', fontSize: '16px', fontWeight: 700, margin: '0 0 4px' }}>
-              {selectedSection} Areas
+              {selectedSection} Sub-areas
             </h3>
             <p style={{ fontSize: '12px', color: '#475569', margin: '0 0 16px' }}>
               {completedAreas.size} completed this session
@@ -431,7 +431,7 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
               onClick={() => setStep(3)}
               style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', display: 'flex', alignItems: 'center', gap: '6px', fontSize: '14px', marginBottom: '16px', padding: 0, fontFamily: 'Inter, sans-serif' }}
             >
-              <ArrowLeft size={16} /> Back to Areas
+              <ArrowLeft size={16} /> Back to Sub-areas
             </button>
 
             <h3 style={{ color: '#e2e8f0', fontSize: '17px', fontWeight: 700, margin: '0 0 2px', wordBreak: 'break-word' }}>
@@ -476,6 +476,30 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
                           {weightPct.toFixed(0)}% wgt
                         </span>
                       </div>
+
+                      {/* Sub-area reference info for this checkpoint */}
+                      {cp.name === 'Cleaning Schedule Followed' && (
+                        <p style={{ fontSize: '12px', color: '#94a3b8', margin: '6px 0 0' }}>
+                          🗓 Frequency:{' '}
+                          {CLEANING_FREQUENCY[currentArea.id]
+                            ? <strong style={{ color: '#00bcd4' }}>{CLEANING_FREQUENCY[currentArea.id]}</strong>
+                            : <em style={{ color: '#475569' }}>Not set for this sub-area</em>}
+                        </p>
+                      )}
+                      {cp.name === 'Equipment Status' && (
+                        <div style={{ marginTop: '6px' }}>
+                          <p style={{ fontSize: '12px', color: '#94a3b8', margin: '0 0 4px' }}>⚙ Equipment to check:</p>
+                          {(AREA_EQUIPMENT[currentArea.id] || []).length > 0 ? (
+                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
+                              {AREA_EQUIPMENT[currentArea.id].map(eq => (
+                                <span key={eq} className="equipment-chip">{eq}</span>
+                              ))}
+                            </div>
+                          ) : (
+                            <em style={{ fontSize: '12px', color: '#475569' }}>Not set for this sub-area</em>
+                          )}
+                        </div>
+                      )}
                     </div>
 
                     {/* PASS / PARTIAL / FAIL buttons */}
@@ -623,7 +647,7 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
               fontFamily: 'Inter, sans-serif',
             }}
           >
-            <CheckCircle2 size={20} /> {isSaving ? 'Saving...' : 'Save This Area'}
+            <CheckCircle2 size={20} /> {isSaving ? 'Saving...' : 'Save This Sub-area'}
           </button>
         </div>
       )}

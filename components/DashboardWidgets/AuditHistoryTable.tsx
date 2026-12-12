@@ -29,7 +29,8 @@ export default function AuditHistoryTable({ records, selectedSection }: {
         const areaDef = AREAS.find(x => x.id === areaAudit.areaId);
         const fails = areaAudit.checkpoints.filter(c => c.status === 'FAIL' || c.status === 'PARTIAL');
         return {
-          id: `${record.id}_${areaAudit.areaId}`,
+          // Unique React key — audits from the API have no `id`, and duplicate keys left stale cards on screen
+          id: `${record.date}_${record.shift}_${areaAudit.areaId}`,
           date: record.date,
           shift: record.shift,
           auditor: areaAudit.auditor || record.auditor,
@@ -44,7 +45,9 @@ export default function AuditHistoryTable({ records, selectedSection }: {
     });
 
     rows = rows.filter(r => r.section === selectedSection);
-    rows = rows.filter(r => r.date >= fromDate && r.date <= toDate);
+    // A cleared date input means no limit on that side
+    if (fromDate) rows = rows.filter(r => r.date >= fromDate);
+    if (toDate) rows = rows.filter(r => r.date <= toDate);
     if (shiftFilter !== 'All') rows = rows.filter(r => r.shift === shiftFilter);
     if (selectedAreaId !== 'ALL') rows = rows.filter(r => r.areaId === selectedAreaId);
     if (failedCheckpointFilter !== 'ALL') {
@@ -98,7 +101,7 @@ export default function AuditHistoryTable({ records, selectedSection }: {
       <div style={{ backgroundColor: '#0d1b2a', border: '1px solid #1a2a3a', borderRadius: '10px', padding: '14px', marginBottom: '16px' }}>
 
         {/* Date range: side by side */}
-        <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: '10px', marginBottom: '10px' }}>
+        <div style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 1fr) minmax(0, 1fr)', gap: '10px', marginBottom: '10px' }}>
           <div>
             <label style={{ display: 'block', fontSize: '11px', color: '#64748b', fontWeight: 600, marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
               From
@@ -151,10 +154,10 @@ export default function AuditHistoryTable({ records, selectedSection }: {
         {/* Area dropdown */}
         <div style={{ marginBottom: '10px' }}>
           <label style={{ display: 'block', fontSize: '11px', color: '#64748b', fontWeight: 600, marginBottom: '5px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-            Area ({selectedSection})
+            Sub-area ({selectedSection})
           </label>
           <select value={selectedAreaId} onChange={e => setSelectedAreaId(e.target.value)} className="mobile-input">
-            <option value="ALL">All Areas</option>
+            <option value="ALL">All Sub-areas</option>
             {validAreas.map(a => <option key={a.id} value={a.id}>{a.name}</option>)}
           </select>
         </div>

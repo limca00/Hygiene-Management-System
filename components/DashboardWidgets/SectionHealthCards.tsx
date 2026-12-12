@@ -20,7 +20,7 @@ export default function SectionHealthCards({ health, activeSection, selectedDate
   return (
     <div>
       <p style={{ color: '#64748b', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '12px' }}>
-        Section Health — {selectedDate}
+        Line Health — {selectedDate}
       </p>
 
       {/* 2-column grid using flexbox for universal compat */}
@@ -59,7 +59,7 @@ export default function SectionHealthCards({ health, activeSection, selectedDate
                 textAlign: 'center',
                 width: '100%',
               }}
-              aria-label={`${s} section — ${hasData ? pct.toFixed(0) + '%' : 'No data'}`}
+              aria-label={`${s} line — ${hasData ? pct.toFixed(0) + '%' : 'No data'}`}
             >
               {/* Active indicator dot */}
               {isActive && (
