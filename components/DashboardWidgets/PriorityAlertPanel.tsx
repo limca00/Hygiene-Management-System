@@ -1,11 +1,37 @@
-import React, { useState } from 'react';
-import { AlertCircle, PlusCircle, X } from 'lucide-react';
-import { SHIFT_TIMES, toLocalDateString, FPR_PEOPLE } from '../../constants';
+import React, { useEffect, useMemo, useState } from 'react';
+import { AlertCircle, PlusCircle, X, Users } from 'lucide-react';
+import {
+  SHIFT_TIMES, toLocalDateString, FPR_PEOPLE,
+  AREA_HYGIENE_STATION, getAreaOwners, getAreaStationName, defaultTargetDate,
+} from '../../constants';
+import { PriorityAlert } from '../../types';
 
-export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }: any) {
-  const [modalOpen, setModalOpen] = useState(false);
-  const [targetItem, setTargetItem] = useState<any>(null);
-  const [personChoice, setPersonChoice] = useState(''); // a name from FPR_PEOPLE, or 'Other'
+// One pending ticket: every unassigned alert for the same sub-area + checkpoint.
+// Top-level fields come from the latest occurrence; status is FAIL if any occurrence failed.
+export interface AlertGroup extends PriorityAlert {
+  key: string;
+  occurrences: PriorityAlert[]; // newest first
+}
+
+// One FPR to create: the data plus every alert it covers
+export interface FprAssignment {
+  fprData: any;
+  alertIds: string[];
+}
+
+const MAX_OCCURRENCES_SHOWN = 4;
+
+interface Props {
+  items: AlertGroup[];
+  chronicIssues: Set<string>;
+  // Resolves with the indexes of assignments that failed (empty = all saved)
+  onAssignFprs: (assignments: FprAssignment[]) => Promise<number[]>;
+}
+
+export default function PriorityAlertPanel({ items, chronicIssues, onAssignFprs }: Props) {
+  const [targets, setTargets] = useState<AlertGroup[] | null>(null); // tickets in the open Assign dialog
+  const [selected, setSelected] = useState<Set<string>>(new Set()); // ticket keys ticked for bulk assign
+  const [personChoice, setPersonChoice] = useState(''); // a listed name, or 'Other'
   const [otherName, setOtherName] = useState('');
   const [remarks, setRemarks] = useState('');
   const [date, setDate] = useState('');
@@ -13,54 +39,95 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
   const [dateError, setDateError] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
 
+  // Drop selections that are no longer visible (filtered out or assigned)
+  useEffect(() => {
+    setSelected(prev => {
+      const visible = new Set(items.map(i => i.key));
+      const next = new Set([...prev].filter(k => visible.has(k)));
+      return next.size === prev.size ? prev : next;
+    });
+  }, [items]);
+
   const assignee = (personChoice === 'Other' ? otherName : personChoice).trim();
 
-  const openAssignModal = (item: any) => {
-    setTargetItem(item);
-    setPersonChoice('');
+  // Station owners shared by every ticket in the dialog (suggested FPRs)
+  const owners = useMemo(() => {
+    if (!targets?.length) return [];
+    const station = AREA_HYGIENE_STATION[targets[0].areaId];
+    return station && targets.every(t => AREA_HYGIENE_STATION[t.areaId] === station) ? getAreaOwners(targets[0].areaId) : [];
+  }, [targets]);
+  const otherPeople = FPR_PEOPLE.filter(p => !owners.includes(p));
+
+  const openAssignModal = (tickets: AlertGroup[]) => {
+    const station = AREA_HYGIENE_STATION[tickets[0].areaId];
+    const sameStation = !!station && tickets.every(t => AREA_HYGIENE_STATION[t.areaId] === station);
+    setTargets(tickets);
+    setPersonChoice(sameStation ? getAreaOwners(tickets[0].areaId)[0] : ''); // A: suggest the area owner
     setOtherName('');
     setRemarks('');
-    setDate('');
+    setDate(defaultTargetDate(tickets.some(t => t.status === 'FAIL') ? 'FAIL' : 'PARTIAL')); // B
     setAssigneeError(false);
     setDateError(false);
-    setModalOpen(true);
   };
+
+  const toggleSelected = (key: string) => setSelected(prev => {
+    const next = new Set(prev);
+    if (next.has(key)) next.delete(key); else next.add(key);
+    return next;
+  });
+  const allSelected = items.length > 0 && selected.size === items.length;
 
   const handleAssign = async () => {
     const ae = !assignee;
     const de = !date;
     setAssigneeError(ae);
     setDateError(de);
-    if (ae || de || isSaving) return;
+    if (ae || de || isSaving || !targets) return;
+
+    // One FPR per ticket; each covers every occurrence of its issue
+    const assignments: FprAssignment[] = targets.map(t => {
+      const count = t.occurrences.length;
+      const firstSeen = t.occurrences[count - 1];
+      const repeatNote = count > 1 ? ` (repeated ${count}× since ${firstSeen.date} Shift ${firstSeen.shift})` : '';
+      return {
+        fprData: {
+          area: t.areaName,
+          section: t.section,
+          issue: `${t.checkpointName} - ${t.reason || 'No description provided'}${repeatNote}`,
+          checkpointStatus: t.status,
+          checkpointName: t.checkpointName,
+          areaId: t.areaId,
+          assignPerson: assignee,
+          remarks: remarks.trim(),
+          targetDate: date,
+          status: 'OPEN',
+          actionTaken: '',
+          openDate: toLocalDateString(),
+          closeDate: null,
+          shift: t.shift,
+          auditor: t.auditor,
+          date: t.date,
+        },
+        alertIds: t.occurrences.map(o => o.id),
+      };
+    });
 
     setIsSaving(true);
     try {
-      await onAssignFpr({
-        area: targetItem.areaName,
-        section: targetItem.section,
-        issue: `${targetItem.checkpointName} - ${targetItem.reason || 'No description provided'}`,
-        checkpointStatus: targetItem.status,
-        checkpointName: targetItem.checkpointName,
-        areaId: targetItem.areaId,
-        assignPerson: assignee,
-        remarks: remarks.trim(),
-        targetDate: date,
-        status: 'OPEN',
-        actionTaken: '',
-        openDate: toLocalDateString(),
-        closeDate: null,
-        shift: targetItem.shift,
-        auditor: targetItem.auditor,
-        date: targetItem.date,
-      }, targetItem.id);
-      setModalOpen(false);
-    } catch (err) {
-      // Error toast already shown; keep the modal open so the input isn't lost
-      console.error(err);
+      const failed = await onAssignFprs(assignments);
+      if (failed.length === 0) {
+        setTargets(null);
+        setSelected(new Set());
+      } else {
+        // Keep the dialog open with only the tickets that failed, inputs intact
+        setTargets(failed.map(i => targets[i]));
+      }
     } finally {
       setIsSaving(false);
     }
   };
+
+  const single = targets?.length === 1 ? targets[0] : null;
 
   return (
     <div style={{ backgroundColor: '#1a2a3a', border: '1px solid #1e3a4a', borderRadius: '14px', padding: '16px' }}>
@@ -83,6 +150,33 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
           {items.length} Pending
         </span>
       </div>
+      {items.some(i => i.occurrences.length > 1) && (
+        <p style={{ color: '#64748b', fontSize: '12px', margin: '-8px 0 14px' }}>
+          Repeats of the same sub-area + checkpoint are combined into one ticket
+          ({items.reduce((n, i) => n + i.occurrences.length, 0)} alerts in total).
+        </p>
+      )}
+
+      {/* Bulk assign toolbar */}
+      {items.length > 1 && (
+        <div className="bulk-bar">
+          <label className="bulk-select-all">
+            <input
+              type="checkbox"
+              checked={allSelected}
+              onChange={() => setSelected(allSelected ? new Set() : new Set(items.map(i => i.key)))}
+            />
+            Select all
+          </label>
+          <button
+            className="bulk-assign-btn"
+            disabled={selected.size === 0}
+            onClick={() => openAssignModal(items.filter(i => selected.has(i.key)))}
+          >
+            <Users size={16} /> Assign selected ({selected.size})
+          </button>
+        </div>
+      )}
 
       {/* Empty state */}
       {items.length === 0 ? (
@@ -92,13 +186,14 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
         </div>
       ) : (
         <div style={{ display: 'flex', flexDirection: 'column', gap: '12px' }}>
-          {items.map((item: any, idx: number) => {
+          {items.map(item => {
             const isFail = item.status === 'FAIL';
             const isChronic = chronicIssues.has(`${item.areaId}_${item.checkpointName}`);
+            const repeats = item.occurrences.length;
 
             return (
               <div
-                key={item.id}
+                key={item.key}
                 style={{
                   backgroundColor: '#0d1b2a',
                   border: `1px solid ${isFail ? '#ef4444' : '#f59e0b'}`,
@@ -117,6 +212,13 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                   gap: '10px',
                   borderBottom: '1px solid #1a2a3a',
                 }}>
+                  <input
+                    type="checkbox"
+                    className="ticket-checkbox"
+                    checked={selected.has(item.key)}
+                    onChange={() => toggleSelected(item.key)}
+                    aria-label={`Select ${item.areaName} – ${item.checkpointName}`}
+                  />
                   <h3 style={{
                     fontSize: '16px',
                     fontWeight: 700,
@@ -131,6 +233,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                     <span className={isFail ? 'badge-fail' : 'badge-partial'}>
                       {item.status}
                     </span>
+                    {repeats > 1 && <span className="repeat-badge">Repeated ×{repeats}</span>}
                     {isChronic && (
                       <span style={{
                         backgroundColor: '#ef4444',
@@ -148,11 +251,19 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                   </div>
                 </div>
 
-                {/* Line 2: Section + Shift + Date */}
-                <div style={{ padding: '8px 14px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', borderBottom: '1px solid #0f1e2e' }}>
-                  <span className="badge-section">{item.section}</span>
-                  <span className="badge-section">Shift {item.shift} ({SHIFT_TIMES[item.shift as keyof typeof SHIFT_TIMES] ?? '—'})</span>
-                  <span style={{ color: '#475569', fontSize: '12px', fontFamily: 'monospace' }}>{item.date}</span>
+                {/* Line 2: Line + latest Shift/Date, then earlier occurrences */}
+                <div style={{ padding: '8px 14px', borderBottom: '1px solid #0f1e2e' }}>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center' }}>
+                    <span className="badge-section">{item.section}</span>
+                    <span className="badge-section">Shift {item.shift} ({SHIFT_TIMES[item.shift as keyof typeof SHIFT_TIMES] ?? '—'})</span>
+                    <span style={{ color: '#475569', fontSize: '12px', fontFamily: 'monospace' }}>{item.date}{repeats > 1 ? ' (latest)' : ''}</span>
+                  </div>
+                  {repeats > 1 && (
+                    <p className="occurrence-list">
+                      Also seen: {item.occurrences.slice(1, MAX_OCCURRENCES_SHOWN + 1).map(o => `${o.date} ${o.shift}`).join(' · ')}
+                      {repeats - 1 > MAX_OCCURRENCES_SHOWN && ` · +${repeats - 1 - MAX_OCCURRENCES_SHOWN} more`}
+                    </p>
+                  )}
                 </div>
 
                 {/* Line 3: Checkpoint name */}
@@ -193,7 +304,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                 {/* Line 5: Assign FPR button */}
                 <div style={{ padding: '10px 14px' }}>
                   <button
-                    onClick={() => openAssignModal(item)}
+                    onClick={() => openAssignModal([item])}
                     style={{
                       width: '100%',
                       minHeight: '48px',
@@ -212,7 +323,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                     }}
                   >
                     <PlusCircle size={18} />
-                    Assign FPR
+                    {repeats > 1 ? `Assign FPR (covers all ${repeats})` : 'Assign FPR'}
                   </button>
                 </div>
               </div>
@@ -222,7 +333,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
       )}
 
       {/* ── ASSIGN MODAL ── */}
-      {modalOpen && (
+      {targets && (
         <div
           style={{
             position: 'fixed',
@@ -235,7 +346,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
             zIndex: 200,
             padding: '0',
           }}
-          onClick={(e) => { if (e.target === e.currentTarget) setModalOpen(false); }}
+          onClick={(e) => { if (e.target === e.currentTarget && !isSaving) setTargets(null); }}
         >
           <div style={{
             backgroundColor: '#0f1e2e',
@@ -244,6 +355,8 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
             padding: '20px 20px 32px',
             width: '100%',
             maxWidth: '480px',
+            maxHeight: '92vh',
+            overflowY: 'auto',
             boxShadow: '0 -8px 40px rgba(0,0,0,0.5)',
           }}>
             {/* Handle */}
@@ -253,10 +366,11 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: '16px' }}>
               <h3 style={{ color: '#e2e8f0', fontSize: '18px', fontWeight: 700, margin: 0, display: 'flex', alignItems: 'center', gap: '8px' }}>
                 <PlusCircle color="#00bcd4" size={20} />
-                Assign FPR Tracker
+                {single ? 'Assign FPR' : `Assign ${targets.length} FPRs`}
               </h3>
               <button
-                onClick={() => setModalOpen(false)}
+                onClick={() => setTargets(null)}
+                disabled={isSaving}
                 style={{ background: 'none', border: 'none', color: '#64748b', cursor: 'pointer', padding: '4px' }}
               >
                 <X size={22} />
@@ -271,12 +385,35 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
               padding: '12px',
               marginBottom: '16px',
             }}>
-              <p style={{ color: '#64748b', fontSize: '12px', fontFamily: 'monospace', margin: '0 0 4px' }}>
-                {targetItem?.areaName}
-              </p>
-              <p style={{ color: '#e2e8f0', fontSize: '14px', fontWeight: 600, margin: 0 }}>
-                {targetItem?.checkpointName}
-              </p>
+              {single ? (
+                <>
+                  <p style={{ color: '#64748b', fontSize: '12px', fontFamily: 'monospace', margin: '0 0 4px' }}>
+                    {single.areaName}
+                  </p>
+                  <p style={{ color: '#e2e8f0', fontSize: '14px', fontWeight: 600, margin: 0 }}>
+                    {single.checkpointName}
+                  </p>
+                  {single.occurrences.length > 1 && (
+                    <p style={{ color: '#fbbf24', fontSize: '12px', margin: '6px 0 0' }}>
+                      This FPR will cover all {single.occurrences.length} repeat alerts of this issue.
+                    </p>
+                  )}
+                </>
+              ) : (
+                <>
+                  <p style={{ color: '#e2e8f0', fontSize: '14px', fontWeight: 600, margin: '0 0 6px' }}>
+                    One FPR will be created for each of these {targets.length} tickets:
+                  </p>
+                  <ul className="bulk-target-list">
+                    {targets.map(t => (
+                      <li key={t.key}>
+                        <strong>{t.areaName}</strong> · {t.checkpointName}
+                        {t.occurrences.length > 1 && <span style={{ color: '#fbbf24' }}> (×{t.occurrences.length})</span>}
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              )}
             </div>
 
             {/* Assign Person */}
@@ -290,9 +427,26 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                 className={`mobile-input ${assigneeError && !personChoice ? 'input-error' : ''}`}
               >
                 <option value="" disabled>Select a person…</option>
-                {FPR_PEOPLE.map(p => <option key={p} value={p}>{p}</option>)}
-                <option value="Other">Other</option>
+                {owners.length > 0 ? (
+                  <>
+                    <optgroup label={`Area owners – ${getAreaStationName(targets[0].areaId)}`}>
+                      {owners.map(p => <option key={p} value={p}>{p}</option>)}
+                    </optgroup>
+                    <optgroup label="Others">
+                      {otherPeople.map(p => <option key={p} value={p}>{p}</option>)}
+                      <option value="Other">Other</option>
+                    </optgroup>
+                  </>
+                ) : (
+                  <>
+                    {FPR_PEOPLE.map(p => <option key={p} value={p}>{p}</option>)}
+                    <option value="Other">Other</option>
+                  </>
+                )}
               </select>
+              {owners.length > 0 && personChoice === owners[0] && (
+                <p className="field-hint">Suggested: area owner for {getAreaStationName(targets[0].areaId)}</p>
+              )}
               {personChoice === 'Other' && (
                 <input
                   type="text"
@@ -322,7 +476,9 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                 onChange={e => { setDate(e.target.value); setDateError(false); }}
                 className={`mobile-input ${dateError ? 'input-error' : ''}`}
               />
-              {dateError && <p className="validation-msg">Please select a target date</p>}
+              {dateError
+                ? <p className="validation-msg">Please select a target date</p>
+                : <p className="field-hint">Default: FAIL → tomorrow, PARTIAL → in 3 days</p>}
             </div>
 
             {/* Remarks (optional) */}
@@ -342,7 +498,8 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
             {/* Actions */}
             <div style={{ display: 'flex', gap: '10px' }}>
               <button
-                onClick={() => setModalOpen(false)}
+                onClick={() => setTargets(null)}
+                disabled={isSaving}
                 style={{
                   flex: 1,
                   minHeight: '48px',
@@ -374,7 +531,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                   fontFamily: 'Inter, sans-serif',
                 }}
               >
-                {isSaving ? 'Creating...' : 'Create Ticket'}
+                {isSaving ? 'Creating...' : single ? 'Create Ticket' : `Create ${targets.length} Tickets`}
               </button>
             </div>
           </div>

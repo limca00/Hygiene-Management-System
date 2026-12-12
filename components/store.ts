@@ -1,5 +1,5 @@
 import { useState, useEffect } from 'react';
-import { AuditRecord, FPR, PriorityAlert, CobwebSchedule, CobwebAudit } from '../types';
+import { AuditRecord, FPR, PriorityAlert } from '../types';
 import { AREAS } from '../constants';
 
 const API_BASE_URL = import.meta.env.VITE_API_URL || (import.meta.env.PROD ? '/api' : 'http://localhost:5000/api');
@@ -8,8 +8,6 @@ export function useStore() {
   const [records, setRecords] = useState<AuditRecord[]>([]);
   const [alerts, setAlerts] = useState<PriorityAlert[]>([]);
   const [fprs, setFprs] = useState<FPR[]>([]);
-  const [cobwebSchedules, setCobwebSchedules] = useState<CobwebSchedule[]>([]);
-  const [cobwebAudits, setCobwebAudits] = useState<CobwebAudit[]>([]);
   
   const [isLoading, setIsLoading] = useState(true);
   const [apiConnected, setApiConnected] = useState(false);
@@ -19,24 +17,20 @@ export function useStore() {
       setIsLoading(true);
       try {
         // All FPRs (open and closed) — the Reports tab needs the full history
-        const [auditsRes, alertsRes, fprsRes, cobwebSchedulesRes, cobwebAuditsRes] = await Promise.all([
+        const [auditsRes, alertsRes, fprsRes] = await Promise.all([
           fetch(`${API_BASE_URL}/audits`),
           fetch(`${API_BASE_URL}/alerts`),
-          fetch(`${API_BASE_URL}/fprs`),
-          fetch(`${API_BASE_URL}/cobweb-schedule`),
-          fetch(`${API_BASE_URL}/cobweb-audit`)
+          fetch(`${API_BASE_URL}/fprs`)
         ]);
 
-        if (!auditsRes.ok || !alertsRes.ok || !fprsRes.ok || !cobwebSchedulesRes.ok || !cobwebAuditsRes.ok) {
+        if (!auditsRes.ok || !alertsRes.ok || !fprsRes.ok) {
           throw new Error('One or more API requests failed');
         }
 
-        const [auditsData, alertsData, fprsData, cobwebSchedulesData, cobwebAuditsData] = await Promise.all([
+        const [auditsData, alertsData, fprsData] = await Promise.all([
           auditsRes.json(),
           alertsRes.json(),
-          fprsRes.json(),
-          cobwebSchedulesRes.json(),
-          cobwebAuditsRes.json()
+          fprsRes.json()
         ]);
 
         setRecords(Array.isArray(auditsData) ? auditsData : []);
@@ -44,8 +38,6 @@ export function useStore() {
         
         setFprs(Array.isArray(fprsData) ? fprsData : []);
 
-        setCobwebSchedules(Array.isArray(cobwebSchedulesData) ? cobwebSchedulesData : []);
-        setCobwebAudits(Array.isArray(cobwebAuditsData) ? cobwebAuditsData : []);
         
         setApiConnected(true);
       } catch (err) {
@@ -129,14 +121,15 @@ export function useStore() {
     }
   };
 
-  const removeAlert = (alertId: string) => {
-    setAlerts(prev => prev.filter(a => a.id !== alertId));
+  const removeAlerts = (alertIds: string[]) => {
+    setAlerts(prev => prev.filter(a => !alertIds.includes(a.id)));
   };
 
-  const addFpr = async (fpr: Omit<FPR, 'id' | 'fprId'>, alertId?: string) => {
+  // alertIds: every repeat occurrence this FPR covers
+  const addFpr = async (fpr: Omit<FPR, 'id' | 'fprId'>, alertIds: string[] = []) => {
     try {
       // fprId (serial number) is assigned by the server
-      const newFpr = { ...fpr, id: `FPR-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`, alertId };
+      const newFpr = { ...fpr, id: `FPR-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`, alertIds };
       
       const response = await fetch(`${API_BASE_URL}/fprs`, {
         method: 'POST',
@@ -194,40 +187,6 @@ export function useStore() {
     }
   };
 
-  const saveCobwebAudit = async (audit: Omit<CobwebAudit, 'id'>) => {
-    try {
-      const newAudit = { ...audit, id: `COBWEB-${Date.now()}-${Math.random().toString(36).substring(2, 9)}` };
-      const response = await fetch(`${API_BASE_URL}/cobweb-audit`, {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(newAudit)
-      });
-      
-      if (!response.ok) {
-        const errorText = await response.text();
-        console.error('API Error:', response.status, errorText);
-        throw new Error(`API failed: ${response.status}`);
-      }
-      
-      const savedAudit = await response.json();
-      setCobwebAudits(prev => [savedAudit, ...prev]);
-
-      // If score is < 60, we also fetch alerts again to synchronize the UI
-      if (audit.score < 60) {
-        const alertsRes = await fetch(`${API_BASE_URL}/alerts`);
-        if (alertsRes.ok) {
-          const alertsData = await alertsRes.json();
-          setAlerts(Array.isArray(alertsData) ? alertsData : []);
-        }
-      }
-
-      return savedAudit;
-    } catch (err) {
-      console.error('Save cobweb audit failed:', err);
-      throw err;
-    }
-  };
-
   return { 
     records, 
     fprs, 
@@ -235,11 +194,8 @@ export function useStore() {
     saveAudit, 
     addFpr, 
     updateFpr, 
-    removeAlert, 
+    removeAlerts, 
     isLoading, 
-    apiConnected, 
-    cobwebSchedules, 
-    cobwebAudits, 
-    saveCobwebAudit 
+    apiConnected
   };
 }

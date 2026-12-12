@@ -27,15 +27,14 @@ const nextFprId = async () => {
 router.post('/fprs', async (req, res) => {
     try {
         // fprId is always assigned by the server, never trusted from the client
-        const { alertId, fprId, ...fprData } = req.body;
-        const fpr = new Fpr({ ...fprData, alertId, fprId: await nextFprId() });
+        const { alertId, alertIds, fprId, ...fprData } = req.body;
+        // One FPR can cover several repeat occurrences of the same issue
+        const ids = Array.isArray(alertIds) && alertIds.length ? alertIds : [alertId].filter(Boolean);
+        const fpr = new Fpr({ ...fprData, alertId: ids[0], alertIds: ids, fprId: await nextFprId() });
         await fpr.save();
         
-        if (alertId) {
-            await PriorityAlert.findOneAndUpdate(
-                { id: alertId }, 
-                { isAssigned: true }
-            );
+        if (ids.length) {
+            await PriorityAlert.updateMany({ id: { $in: ids } }, { isAssigned: true });
         }
         
         res.status(201).json(fpr);

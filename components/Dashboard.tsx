@@ -1,28 +1,24 @@
 import React, { useState, useMemo } from 'react';
 import { AuditRecord, FPR, PriorityAlert } from '../types';
 import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift, getFprCheckpoint } from '../constants';
-import { BarChart3, AlertCircle, History, Sparkles, FileText } from 'lucide-react';
-import PriorityAlertPanel from './DashboardWidgets/PriorityAlertPanel';
+import { BarChart3, AlertCircle, History, FileText, ClipboardList } from 'lucide-react';
+import PriorityAlertPanel, { AlertGroup, FprAssignment } from './DashboardWidgets/PriorityAlertPanel';
 import FPRTracker from './DashboardWidgets/FPRTracker';
 import SectionHealthCards from './DashboardWidgets/SectionHealthCards';
 import ChartsWidget from './DashboardWidgets/ChartsWidget';
 import AuditHistoryTable from './DashboardWidgets/AuditHistoryTable';
-import CobwebTrackerWidget from './DashboardWidgets/CobwebTrackerWidget';
 import ReportsTab from './DashboardWidgets/ReportsTab';
 import TicketFilterBar, { TicketFilters, DEFAULT_TICKET_FILTERS, matchesTicketFilters } from './DashboardWidgets/TicketFilterBar';
 
-const TICKET_DEFAULTS: TicketFilters = { ...DEFAULT_TICKET_FILTERS, status: 'PENDING' };
+const FPR_DEFAULTS: TicketFilters = { ...DEFAULT_TICKET_FILTERS, status: 'PENDING' };
 
 interface DashboardProps {
   records: AuditRecord[];
   fprs: FPR[];
   alerts: PriorityAlert[];
   onUpdateFpr: (id: string, updates: Partial<FPR>) => Promise<void>;
-  onAddFpr: (fpr: Omit<FPR, 'id' | 'fprId'>, alertId?: string) => Promise<void>;
+  onAssignFprs: (assignments: FprAssignment[]) => Promise<number[]>;
   apiConnected: boolean;
-  cobwebSchedules: any[];
-  cobwebAudits: any[];
-  onSaveCobwebAudit: (audit: any) => Promise<any>;
 }
 
 export default function Dashboard({ 
@@ -30,17 +26,15 @@ export default function Dashboard({
   fprs, 
   alerts, 
   onUpdateFpr, 
-  onAddFpr,
-  apiConnected,
-  cobwebSchedules,
-  cobwebAudits,
-  onSaveCobwebAudit
+  onAssignFprs,
+  apiConnected
 }: DashboardProps) {
   const [currentDate, setCurrentDate] = useState(() => getCurrentShift().date);
   const [currentShift, setCurrentShift] = useState<'All' | 'P' | 'Q' | 'R'>('All');
   const [currentSection, setCurrentSection] = useState<any>('BISCUIT');
-  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'history' | 'reports' | 'cobweb'>('analytics');
-  const [ticketFilters, setTicketFilters] = useState<TicketFilters>(TICKET_DEFAULTS);
+  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'fprs' | 'history' | 'reports'>('analytics');
+  const [ticketFilters, setTicketFilters] = useState<TicketFilters>(DEFAULT_TICKET_FILTERS);
+  const [fprFilters, setFprFilters] = useState<TicketFilters>(FPR_DEFAULTS);
 
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
@@ -86,29 +80,43 @@ export default function Dashboard({
     return health;
   }, [selectedDateRecords, fprs]);
 
-  // Priority Alerts (Tickets filters; date = audit date)
-  const priorityItems = useMemo(() => {
-    let filteredItems = alerts.filter(i => matchesTicketFilters(ticketFilters, {
-      date: i.date,
-      section: i.section,
-      shift: i.shift,
-      areaName: i.areaName,
-      checkpoint: i.checkpointName,
-      severity: i.status,
-      // unassigned: no FPR status or person yet
-    }));
-    filteredItems.sort((a, b) => {
-      if (a.status === 'FAIL' && b.status === 'PARTIAL') return -1;
-      if (a.status === 'PARTIAL' && b.status === 'FAIL') return 1;
-      const dateCompare = a.date.localeCompare(b.date);
-      if (dateCompare !== 0) return dateCompare;
-      return a.shift.localeCompare(b.shift);
-    });
-    return filteredItems;
+  // Pending tickets: unassigned alerts (Tickets filters; date = audit date),
+  // with repeats of the same sub-area + checkpoint collapsed into one ticket
+  const alertGroups = useMemo<AlertGroup[]>(() => {
+    const groups = new Map<string, PriorityAlert[]>();
+    alerts
+      .filter(i => matchesTicketFilters(ticketFilters, {
+        date: i.date,
+        section: i.section,
+        shift: i.shift,
+        areaName: i.areaName,
+        checkpoint: i.checkpointName,
+        severity: i.status,
+      }))
+      .forEach(a => {
+        const key = `${a.areaId}|${a.checkpointName}`;
+        groups.set(key, [...(groups.get(key) || []), a]);
+      });
+
+    const firstSeen = (g: AlertGroup) => g.occurrences[g.occurrences.length - 1].date;
+    return Array.from(groups, ([key, list]): AlertGroup => {
+      // newest first (shifts sort P < Q < R within a day)
+      const occurrences = [...list].sort((x, y) => `${y.date}${y.shift}`.localeCompare(`${x.date}${x.shift}`));
+      return {
+        ...occurrences[0],
+        key,
+        status: occurrences.some(o => o.status === 'FAIL') ? 'FAIL' : 'PARTIAL',
+        occurrences,
+      };
+    }).sort((x, y) =>
+      Number(y.status === 'FAIL') - Number(x.status === 'FAIL')   // FAIL first
+      || y.occurrences.length - x.occurrences.length                // most repeated next
+      || firstSeen(x).localeCompare(firstSeen(y))                   // then oldest first
+    );
   }, [alerts, ticketFilters]);
 
-  // FPRs (Tickets filters; date = audit date)
-  const ticketFprs = useMemo(() => fprs.filter(f => matchesTicketFilters(ticketFilters, {
+  // FPRs (FPR tab filters; date = audit date)
+  const filteredFprs = useMemo(() => fprs.filter(f => matchesTicketFilters(fprFilters, {
     date: f.date,
     section: f.section,
     shift: f.shift,
@@ -117,9 +125,9 @@ export default function Dashboard({
     severity: f.checkpointStatus,
     status: f.status,
     person: f.assignPerson,
-  })), [fprs, ticketFilters]);
+  })), [fprs, fprFilters]);
 
-  // Sub-areas present in tickets but not in AREAS (e.g. cobweb areas)
+  // Sub-areas present in tickets but not in AREAS (e.g. legacy records)
   const extraSubAreas = useMemo(() => {
     const known = new Set(AREAS.map(a => a.name));
     return Array.from(new Set([...alerts.map(a => a.areaName), ...fprs.map(f => f.area)]))
@@ -217,9 +225,9 @@ export default function Dashboard({
           {[
             { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} /> },
             { id: 'tickets', label: 'Tickets', icon: <AlertCircle size={16} /> },
+            { id: 'fprs', label: 'FPRs', icon: <ClipboardList size={16} /> },
             { id: 'history', label: 'History', icon: <History size={16} /> },
-            { id: 'reports', label: 'Reports', icon: <FileText size={16} /> },
-            { id: 'cobweb', label: 'Cobweb', icon: <Sparkles size={16} /> }
+            { id: 'reports', label: 'Reports', icon: <FileText size={16} /> }
           ].map(t => (
             <button
               key={t.id}
@@ -253,198 +261,139 @@ export default function Dashboard({
         </div>
       </div>
 
-      {/* Helper values for Cobweb Summary Card */}
-      {(() => {
-        const todayScheduleDate = (() => {
-          if (!currentDate) return '';
-          const [yyyy, mm, dd] = currentDate.split('-');
-          return `${dd}-${mm}-${yyyy}`;
-        })();
+      {/* ── MAIN CONTENT ── */}
+      <div style={{ padding: '16px', maxWidth: '900px', margin: '0 auto' }}>
 
-        const todaySchedule = cobwebSchedules.find(s => s.date === todayScheduleDate);
-        const todayAreas = todaySchedule ? todaySchedule.areas : [];
-        const todayAudits = cobwebAudits.filter(a => a.date === todayScheduleDate);
-        const pendingCount = todayAreas.filter(area => !todayAudits.map(a => a.areaName).includes(area)).length;
+        {/* ════════ ANALYTICS TAB ════════ */}
+        {activeTab === 'analytics' && (
+          <>
+            {/* ── FILTER BAR ── */}
+            <div style={{
+              backgroundColor: '#1a2a3a',
+              border: '1px solid #1e3a4a',
+              borderRadius: '14px',
+              padding: '16px',
+              marginBottom: '20px',
+            }}>
+              <h2 style={{ color: '#94a3b8', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '14px' }}>
+                Dashboard Filters
+              </h2>
 
-        return (
-          /* ── MAIN CONTENT ── */
-          <div style={{ padding: '16px', maxWidth: '900px', margin: '0 auto' }}>
+              {/* Date — full width */}
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Date
+                </label>
+                <input
+                  type="date"
+                  value={currentDate}
+                  onChange={e => setCurrentDate(e.target.value)}
+                  className="mobile-input"
+                />
+              </div>
 
-            {/* ════════ ANALYTICS TAB ════════ */}
-            {activeTab === 'analytics' && (
-              <>
-                {/* ── FILTER BAR ── */}
-                <div style={{
-                  backgroundColor: '#1a2a3a',
-                  border: '1px solid #1e3a4a',
-                  borderRadius: '14px',
-                  padding: '16px',
-                  marginBottom: '20px',
-                }}>
-                  <h2 style={{ color: '#94a3b8', fontSize: '11px', fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.08em', marginBottom: '14px' }}>
-                    Dashboard Filters
-                  </h2>
-
-                  {/* Date — full width */}
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Date
-                    </label>
-                    <input
-                      type="date"
-                      value={currentDate}
-                      onChange={e => setCurrentDate(e.target.value)}
-                      className="mobile-input"
-                    />
-                  </div>
-
-                  {/* Shift — 3 large toggle buttons */}
-                  <div style={{ marginBottom: '14px' }}>
-                    <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Shift
-                    </label>
-                    <div className="shift-toggle-group">
-                      {(['All', 'P', 'Q', 'R'] as const).map(s => (
-                        <button
-                          key={s}
-                          className={`shift-toggle-btn ${currentShift === s ? 'active' : ''}`}
-                          onClick={() => setCurrentShift(s)}
-                        >
-                          {s === 'All' ? 'All' : (
-                            <>
-                              <span>{s} Shift</span>
-                              <span className="shift-time">{SHIFT_TIMES[s]}</span>
-                            </>
-                          )}
-                        </button>
-                      ))}
-                    </div>
-                  </div>
-
-                  {/* Section — horizontally scrollable chips */}
-                  <div>
-                    <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
-                      Line
-                    </label>
-                    {sectionChips}
-                  </div>
-                </div>
-
-                {/* 🕸 Cobweb Cleaning Tracker Summary Card */}
-                <div style={{
-                  backgroundColor: '#1a2a3a',
-                  border: '1px solid #1e3a4a',
-                  borderRadius: '14px',
-                  padding: '16px',
-                  marginBottom: '20px',
-                  display: 'flex',
-                  flexDirection: 'column',
-                  gap: '10px'
-                }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                    <Sparkles color="#00bcd4" size={18} />
-                    <h3 style={{ color: '#e2e8f0', fontSize: '15px', fontWeight: 700, margin: 0 }}>
-                      🕸 Cobweb Cleaning Tracker
-                    </h3>
-                  </div>
-                  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: '10px' }}>
-                    <div>
-                      <p style={{ fontSize: '13px', color: '#94a3b8', margin: '0 0 2px' }}>
-                        Today's Schedule: <strong style={{ color: '#00bcd4' }}>{todayAreas.length > 0 ? todayAreas.join(', ') : 'None'}</strong>
-                      </p>
-                      <p style={{ fontSize: '13px', color: '#94a3b8', margin: 0 }}>
-                        Status: <strong style={{ color: pendingCount > 0 ? '#f59e0b' : '#22c55e' }}>{pendingCount > 0 ? `${pendingCount} Pending Verification` : 'All Verified'}</strong>
-                      </p>
-                    </div>
+              {/* Shift — 3 large toggle buttons */}
+              <div style={{ marginBottom: '14px' }}>
+                <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Shift
+                </label>
+                <div className="shift-toggle-group">
+                  {(['All', 'P', 'Q', 'R'] as const).map(s => (
                     <button
-                      onClick={() => setActiveTab('cobweb')}
-                      style={{
-                        backgroundColor: 'rgba(0,188,212,0.12)',
-                        border: '1px solid #00bcd4',
-                        color: '#00bcd4',
-                        borderRadius: '8px',
-                        padding: '6px 12px',
-                        fontSize: '13px',
-                        fontWeight: 700,
-                        cursor: 'pointer',
-                        fontFamily: 'Inter, sans-serif'
-                      }}
+                      key={s}
+                      className={`shift-toggle-btn ${currentShift === s ? 'active' : ''}`}
+                      onClick={() => setCurrentShift(s)}
                     >
-                      Open Tracker
+                      {s === 'All' ? 'All' : (
+                        <>
+                          <span>{s} Shift</span>
+                          <span className="shift-time">{SHIFT_TIMES[s]}</span>
+                        </>
+                      )}
                     </button>
-                  </div>
+                  ))}
                 </div>
-
-                <div className="divider" />
-
-                {/* ── SECTION HEALTH CARDS ── */}
-                <SectionHealthCards
-                  health={sectionHealth}
-                  activeSection={currentSection}
-                  selectedDate={currentShift === 'All' ? currentDate : `${currentDate} · Shift ${currentShift} (${SHIFT_TIMES[currentShift]})`}
-                  onSectionClick={(s: string) => setCurrentSection(s)}
-                />
-
-                <div className="divider" style={{ marginTop: '20px' }} />
-
-                {/* ── CHARTS ── */}
-                <ChartsWidget
-                  records={records}
-                  selectedDate={currentDate}
-                  selectedSection={currentSection}
-                  selectedShift={currentShift}
-                />
-              </>
-            )}
-
-            {/* ════════ TICKETS TAB ════════ */}
-            {activeTab === 'tickets' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
-                <TicketFilterBar
-                  filters={ticketFilters}
-                  onChange={setTicketFilters}
-                  defaults={TICKET_DEFAULTS}
-                  fields={['date', 'line', 'shift', 'subArea', 'checkpoint', 'severity', 'status', 'person']}
-                  dateLabel="Audit Date"
-                  extraSubAreas={extraSubAreas}
-                  knownPeople={knownPeople}
-                />
-                <PriorityAlertPanel
-                  items={priorityItems}
-                  chronicIssues={chronicIssues}
-                  onAssignFpr={onAddFpr /* removes the alert only once the FPR is saved */}
-                />
-                <FPRTracker fprs={ticketFprs} onUpdate={onUpdateFpr} />
               </div>
-            )}
 
-            {/* ════════ HISTORY TAB ════════ */}
-            {activeTab === 'history' && (
-              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+              {/* Section — horizontally scrollable chips */}
+              <div>
+                <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
+                  Line
+                </label>
                 {sectionChips}
-                <AuditHistoryTable records={records} selectedSection={currentSection} />
               </div>
-            )}
+            </div>
 
-            {/* ════════ REPORTS TAB ════════ */}
-            {activeTab === 'reports' && (
-              <ReportsTab fprs={fprs} onUpdateFpr={onUpdateFpr} />
-            )}
+            <div className="divider" />
 
-            {/* ════════ COBWEB TAB ════════ */}
-            {activeTab === 'cobweb' && (
-              <CobwebTrackerWidget
-                cobwebSchedules={cobwebSchedules}
-                cobwebAudits={cobwebAudits}
-                onSaveCobwebAudit={onSaveCobwebAudit}
-                alerts={alerts}
-                currentDate={currentDate}
-              />
-            )}
+            {/* ── SECTION HEALTH CARDS ── */}
+            <SectionHealthCards
+              health={sectionHealth}
+              activeSection={currentSection}
+              selectedDate={currentShift === 'All' ? currentDate : `${currentDate} · Shift ${currentShift} (${SHIFT_TIMES[currentShift]})`}
+              onSectionClick={(s: string) => setCurrentSection(s)}
+            />
 
+            <div className="divider" style={{ marginTop: '20px' }} />
+
+            {/* ── CHARTS ── */}
+            <ChartsWidget
+              records={records}
+              selectedDate={currentDate}
+              selectedSection={currentSection}
+              selectedShift={currentShift}
+            />
+          </>
+        )}
+
+        {/* ════════ TICKETS TAB ════════ */}
+        {activeTab === 'tickets' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <TicketFilterBar
+              filters={ticketFilters}
+              onChange={setTicketFilters}
+              fields={['date', 'line', 'shift', 'subArea', 'checkpoint', 'severity']}
+              dateLabel="Audit Date"
+              extraSubAreas={extraSubAreas}
+            />
+            <PriorityAlertPanel
+              items={alertGroups}
+              chronicIssues={chronicIssues}
+              onAssignFprs={onAssignFprs}
+            />
           </div>
-        );
-      })()}
+        )}
+
+        {/* ════════ FPR TRACKER TAB ════════ */}
+        {activeTab === 'fprs' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            <TicketFilterBar
+              filters={fprFilters}
+              onChange={setFprFilters}
+              defaults={FPR_DEFAULTS}
+              fields={['date', 'line', 'shift', 'subArea', 'checkpoint', 'severity', 'status', 'person']}
+              dateLabel="Audit Date"
+              extraSubAreas={extraSubAreas}
+              knownPeople={knownPeople}
+            />
+            <FPRTracker fprs={filteredFprs} onUpdate={onUpdateFpr} />
+          </div>
+        )}
+
+        {/* ════════ HISTORY TAB ════════ */}
+        {activeTab === 'history' && (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+            {sectionChips}
+            <AuditHistoryTable records={records} selectedSection={currentSection} />
+          </div>
+        )}
+
+        {/* ════════ REPORTS TAB ════════ */}
+        {activeTab === 'reports' && (
+          <ReportsTab fprs={fprs} onUpdateFpr={onUpdateFpr} />
+        )}
+
+      </div>
     </div>
   );
 }

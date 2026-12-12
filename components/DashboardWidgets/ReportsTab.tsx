@@ -64,6 +64,7 @@ export default function ReportsTab({ fprs, onUpdateFpr }: Props) {
       'Result': f.checkpointStatus,
       'Issue': f.issue,
       'Remarks': f.remarks || '',
+      'Seen Again': f.repeatCount ? `${f.repeatCount}× (last ${f.lastSeenDate} ${f.lastSeenShift})` : '',
       'Assigned FPR': f.assignPerson,
       'Status': f.status,
       'Closed On': formatDate(f.closeDate),
@@ -190,6 +191,9 @@ export default function ReportsTab({ fprs, onUpdateFpr }: Props) {
                       <td className="wrap">
                         {reason}
                         {f.remarks && <div style={{ color: '#94a3b8', marginTop: '4px' }}>📝 {f.remarks}</div>}
+                        {!!f.repeatCount && (
+                          <div className="seen-again">🔁 Seen again ×{f.repeatCount} · last {f.lastSeenDate} {f.lastSeenShift}</div>
+                        )}
                       </td>
                       <td style={{ fontWeight: 700, color: '#00bcd4' }}>{f.assignPerson}</td>
                       <td>

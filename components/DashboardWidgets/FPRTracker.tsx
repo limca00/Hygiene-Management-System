@@ -58,6 +58,7 @@ export default function FPRTracker({ fprs, onUpdate }: { fprs: FPR[]; onUpdate: 
       'Checkpoint': getFprCheckpoint(fpr),
       'Issue': fpr.issue,
       'Remarks': fpr.remarks || '',
+      'Seen Again': fpr.repeatCount ? `${fpr.repeatCount}× (last ${fpr.lastSeenDate} ${fpr.lastSeenShift})` : '',
       'Assigned FPR': fpr.assignPerson,
       'Target Date': fpr.targetDate,
       'Status': fpr.status,
@@ -162,6 +163,11 @@ export default function FPRTracker({ fprs, onUpdate }: { fprs: FPR[]; onUpdate: 
                   {fpr.remarks && (
                     <p style={{ fontSize: '13px', color: '#94a3b8', margin: '8px 0 0', wordBreak: 'break-word' }}>
                       📝 <strong style={{ color: '#cbd5e1' }}>Remarks:</strong> {fpr.remarks}
+                    </p>
+                  )}
+                  {!!fpr.repeatCount && (
+                    <p className="seen-again">
+                      🔁 Seen again ×{fpr.repeatCount} while open · last {fpr.lastSeenDate} Shift {fpr.lastSeenShift}
                     </p>
                   )}
                 </div>

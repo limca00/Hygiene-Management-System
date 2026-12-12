@@ -17,9 +17,14 @@ const FprSchema = new mongoose.Schema({
     auditor: { type: String },
     date: { type: String },
     alertId: { type: String }, // PriorityAlert this FPR was raised from
+    alertIds: [{ type: String }], // all repeat occurrences this FPR covers (includes alertId)
     areaId: { type: String },
     checkpointName: { type: String },
-    remarks: { type: String, default: '' } // notes from the person assigning the FPR
+    remarks: { type: String, default: '' }, // notes from the person assigning the FPR
+    // Repeat failures recorded while this FPR was open (instead of new pending tickets)
+    repeatCount: { type: Number, default: 0 },
+    lastSeenDate: { type: String },
+    lastSeenShift: { type: String }
 }, { timestamps: true, id: false });
 
 FprSchema.index({ status: 1, createdAt: -1 });

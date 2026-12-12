@@ -8,7 +8,7 @@ const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 
 // Find the FPR raised from an alert
 const findLinkedFpr = (alert) => {
-    const conditions = [{ alertId: alert.id }];
+    const conditions = [{ alertId: alert.id }, { alertIds: alert.id }];
     // FPRs created before alertId was stored on them
     if (alert.areaName && alert.section && alert.date && alert.shift) {
         conditions.push({
@@ -21,6 +21,21 @@ const findLinkedFpr = (alert) => {
         });
     }
     return Fpr.findOne({ $or: conditions }).sort({ createdAt: -1 });
+};
+
+// Open FPR already covering this sub-area + checkpoint, if any
+const findOpenFprFor = ({ areaId, checkpointName, areaName, section }) => {
+    const conditions = [{ areaId, checkpointName }];
+    // FPRs created before areaId/checkpointName were stored on them
+    if (areaName && section) {
+        conditions.push({
+            areaId: { $exists: false },
+            area: areaName,
+            section,
+            issue: new RegExp(`^${escapeRegex(checkpointName)} - `)
+        });
+    }
+    return Fpr.findOne({ status: { $ne: 'CLOSED' }, $or: conditions }).sort({ createdAt: -1 });
 };
 
 // Keep alerts and FPRs in step with the latest audit of each checkpoint
@@ -63,6 +78,16 @@ const syncAlerts = async ({ date, shift, auditor, areas }) => {
                     shift,
                     auditor
                 });
+                // Issue already has an open FPR: attach this repeat to it instead of raising a new ticket
+                const openFpr = await findOpenFprFor({ ...key, areaName: area.areaName, section: area.section });
+                if (openFpr) {
+                    alert.isAssigned = true;
+                    openFpr.alertIds = [...(openFpr.alertIds || []), alert.id];
+                    openFpr.repeatCount = (openFpr.repeatCount || 0) + 1;
+                    openFpr.lastSeenDate = date;
+                    openFpr.lastSeenShift = shift;
+                    await openFpr.save();
+                }
             } else if (alert.isAssigned) {
                 // Failed again: resurface only if its FPR is no longer open
                 const fpr = await findLinkedFpr(alert);
@@ -139,7 +164,8 @@ router.post('/alerts', async (req, res) => {
 // Get Unassigned Alerts
 router.get('/alerts', async (req, res) => {
     try {
-        const alerts = await PriorityAlert.find({ isAssigned: false });
+        // Cobweb tracker was removed; hide the alerts it raised (left untouched in the DB)
+        const alerts = await PriorityAlert.find({ isAssigned: false, areaId: { $ne: 'cobweb_recleaning' } });
         res.status(200).json(alerts);
     } catch (err) {
         res.status(500).json({ error: err.message });

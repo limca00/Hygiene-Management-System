@@ -49,7 +49,7 @@ interface Props {
   fields: Field[];
   dateLabel: string;
   defaults?: TicketFilters;
-  extraSubAreas?: string[];  // sub-area names found in the data but not in AREAS (e.g. cobweb areas)
+  extraSubAreas?: string[];  // sub-area names found in the data but not in AREAS (legacy records)
   knownPeople?: string[];    // names already assigned, offered as suggestions
 }
 
@@ -165,7 +165,6 @@ export default function TicketFilterBar({ filters, onChange, fields, dateLabel, 
             <select value={filters.checkpoint} onChange={e => set('checkpoint', e.target.value)} className="mobile-input">
               <option value="ALL">All Checkpoints</option>
               {CHECKPOINTS.map(cp => <option key={cp.name} value={cp.name}>{cp.name}</option>)}
-              <option value="Cobweb Recleaning Required">Cobweb Recleaning Required</option>
             </select>
           </div>
         )}

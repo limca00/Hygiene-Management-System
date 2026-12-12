@@ -1,6 +1,7 @@
 import React, { useState, useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight } from 'lucide-react';
-import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift, CLEANING_FREQUENCY, AREA_EQUIPMENT } from '../constants';
+import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift } from '../constants';
+import { CleaningScheduleInfo, EquipmentInfo } from './ChecklistReference';
 import { SectionName, CheckpointResult, AreaAudit, CheckpointStatus } from '../types';
 
 interface GeneralInfo {
@@ -12,14 +13,13 @@ interface GeneralInfo {
 interface Props {
   onClose: () => void;
   onSave: (record: any) => Promise<void>;
-  onAddFpr: (fprData: any) => void;
   showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
 
 /* Track which areas have been completed this session */
 const areaCompletedInSession = new Set<string>();
 
-export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }: Props) {
+export default function DataEntryDrawer({ onClose, onSave, showToast }: Props) {
   const [step, setStep] = useState(1);
   // Default to the shift running now (R after midnight keeps the previous day's date)
   const [info, setInfo] = useState<GeneralInfo>(() => ({
@@ -479,27 +479,9 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
 
                       {/* Sub-area reference info for this checkpoint */}
                       {cp.name === 'Cleaning Schedule Followed' && (
-                        <p style={{ fontSize: '12px', color: '#94a3b8', margin: '6px 0 0' }}>
-                          🗓 Frequency:{' '}
-                          {CLEANING_FREQUENCY[currentArea.id]
-                            ? <strong style={{ color: '#00bcd4' }}>{CLEANING_FREQUENCY[currentArea.id]}</strong>
-                            : <em style={{ color: '#475569' }}>Not set for this sub-area</em>}
-                        </p>
+                        <CleaningScheduleInfo key={currentArea.id} areaId={currentArea.id} shift={info.shift} />
                       )}
-                      {cp.name === 'Equipment Status' && (
-                        <div style={{ marginTop: '6px' }}>
-                          <p style={{ fontSize: '12px', color: '#94a3b8', margin: '0 0 4px' }}>⚙ Equipment to check:</p>
-                          {(AREA_EQUIPMENT[currentArea.id] || []).length > 0 ? (
-                            <div style={{ display: 'flex', flexWrap: 'wrap', gap: '4px' }}>
-                              {AREA_EQUIPMENT[currentArea.id].map(eq => (
-                                <span key={eq} className="equipment-chip">{eq}</span>
-                              ))}
-                            </div>
-                          ) : (
-                            <em style={{ fontSize: '12px', color: '#475569' }}>Not set for this sub-area</em>
-                          )}
-                        </div>
-                      )}
+                      {cp.name === 'Equipment Status' && <EquipmentInfo areaId={currentArea.id} />}
                     </div>
 
                     {/* PASS / PARTIAL / FAIL buttons */}

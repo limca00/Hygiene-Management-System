@@ -61,6 +61,10 @@ export interface FPR {
   checkpointName?: string; // missing on FPRs created before it was stored; see getFprCheckpoint
   remarks?: string;
   createdAt?: string;
+  alertIds?: string[];
+  repeatCount?: number;   // failures seen again while this FPR was open
+  lastSeenDate?: string;
+  lastSeenShift?: string;
 }
 
 export interface PriorityAlert {
@@ -77,26 +81,26 @@ export interface PriorityAlert {
   reason?: string;
 }
 
+export interface CleaningTask {
+  item: string;        // what is cleaned, e.g. 'Drain & Drain covers'
+  activity: string;    // e.g. 'Drain deep cleaning'
+  frequency: string;   // e.g. 'Weekly', 'Once a shift'
+  shifts: string[];    // 'P' | 'Q' | 'R' | 'G' (general); empty = not specified
+}
+
+export interface CleaningSchedule {
+  title: string;
+  source: string;      // document code of the cleaning record
+  tasks: CleaningTask[];
+}
+
+export interface HygieneStation {
+  name: string;
+  owners: string[];
+  equipment: string[];
+}
+
 export interface ChronicIssue {
   areaId: string;
   checkpointName: CheckpointName;
 }
-
-export interface CobwebSchedule {
-  date: string;
-  areas: string[];
-}
-
-export interface CobwebAudit {
-  id: string;
-  date: string;
-  areaName: string;
-  auditor: string;
-  inspectionTime: string;
-  score: number;
-  status: string;
-  remarks: string;
-  beforePhoto?: string;
-  afterPhoto?: string;
-}
-
