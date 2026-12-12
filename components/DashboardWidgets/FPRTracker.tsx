@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
 import { ClipboardList, Download, CheckCircle, Clock } from 'lucide-react';
 import { FPR } from '../../types';
+import { toLocalDateString } from '../../constants';
 import * as XLSX from 'xlsx';
 
 export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
@@ -38,7 +39,7 @@ export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
     setErrorIds(newErrors);
   };
 
-  const handleClose = (fpr: FPR) => {
+  const handleClose = async (fpr: FPR) => {
     const text = actionTexts[fpr.id] || fpr.actionTaken;
     if (!text || !text.trim()) {
       const newErrors = new Set(errorIds);
@@ -46,14 +47,22 @@ export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
       setErrorIds(newErrors);
       return;
     }
-    onUpdate(fpr.id, {
-      status: 'CLOSED',
-      actionTaken: text.trim(),
-      closeDate: new Date().toISOString()
+    try {
+      await onUpdate(fpr.id, {
+        status: 'CLOSED',
+        actionTaken: text.trim(),
+        closeDate: new Date().toISOString()
+      });
+    } catch (err) {
+      // Error toast already shown; keep the typed action so it can be retried
+      console.error(err);
+      return;
+    }
+    setActionTexts(prev => {
+      const next = { ...prev };
+      delete next[fpr.id];
+      return next;
     });
-    const newActionTexts = { ...actionTexts };
-    delete newActionTexts[fpr.id];
-    setActionTexts(newActionTexts);
   };
 
   const exportExcel = () => {
@@ -71,10 +80,10 @@ export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
     const ws = XLSX.utils.json_to_sheet(data);
     const wb = XLSX.utils.book_new();
     XLSX.utils.book_append_sheet(wb, ws, 'FPRs');
-    XLSX.writeFile(wb, `FPR_Tracker_${new Date().toISOString().split('T')[0]}.xlsx`);
+    XLSX.writeFile(wb, `FPR_Tracker_${toLocalDateString()}.xlsx`);
   };
 
-  const today = new Date().toISOString().split('T')[0];
+  const today = toLocalDateString();
 
   return (
     <div style={{ backgroundColor: '#1a2a3a', border: '1px solid #1e3a4a', borderRadius: '14px', padding: '16px' }}>
@@ -269,7 +278,7 @@ export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
                         </label>
                         <select
                           value={fpr.status}
-                          onChange={e => onUpdate(fpr.id, { status: e.target.value as any })}
+                          onChange={e => onUpdate(fpr.id, { status: e.target.value as any }).catch(console.error) /* select reverts on failure */}
                           className="mobile-input"
                         >
                           <option value="OPEN">OPEN</option>
@@ -341,7 +350,7 @@ export default function FPRTracker({ fprs, onUpdate, selectedSection }: any) {
                 const cpName = issueParts[0] || 'Unknown';
                 const cpReason = issueParts.slice(1).join(' - ') || '';
                 const closedOn = fpr.closeDate
-                  ? new Date(fpr.closeDate).toISOString().split('T')[0]
+                  ? toLocalDateString(new Date(fpr.closeDate))
                   : '-';
 
                 return (

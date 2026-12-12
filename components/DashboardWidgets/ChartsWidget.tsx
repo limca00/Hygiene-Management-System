@@ -2,17 +2,18 @@ import React, { useMemo } from 'react';
 import { Bar } from 'react-chartjs-2';
 import { Chart as ChartJS, CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend } from 'chart.js';
 import { AuditRecord } from '../../types';
-import { AREAS } from '../../constants';
+import { AREAS, SHIFT_TIMES } from '../../constants';
 
 ChartJS.register(CategoryScale, LinearScale, BarElement, Title, Tooltip, Legend);
 
 // Detect if screen is narrow
 const isMobile = () => window.innerWidth < 640;
 
-export default function ChartsWidget({ records, selectedDate, selectedSection }: {
+export default function ChartsWidget({ records, selectedDate, selectedSection, selectedShift }: {
   records: AuditRecord[];
   selectedDate: string;
   selectedSection: string;
+  selectedShift: 'All' | 'P' | 'Q' | 'R';
 }) {
 
   /* ---- Shift Comparison ---- */
@@ -42,10 +43,11 @@ export default function ChartsWidget({ records, selectedDate, selectedSection }:
     const r = analyzeShift('R');
 
     return {
+      // Two-line labels: shift name, then its timing
       labels: [
-        p.hasData ? 'P Shift' : 'P (No Data)',
-        q.hasData ? 'Q Shift' : 'Q (No Data)',
-        r.hasData ? 'R Shift' : 'R (No Data)',
+        [p.hasData ? 'P Shift' : 'P (No Data)', SHIFT_TIMES.P],
+        [q.hasData ? 'Q Shift' : 'Q (No Data)', SHIFT_TIMES.Q],
+        [r.hasData ? 'R Shift' : 'R (No Data)', SHIFT_TIMES.R],
       ],
       datasets: [{
         label: `${selectedSection} Avg Score (%)`,
@@ -96,11 +98,14 @@ export default function ChartsWidget({ records, selectedDate, selectedSection }:
   const areaPerformanceData = useMemo(() => {
     const end = new Date(selectedDate);
     const start = new Date(end);
-    start.setDate(end.getDate() - 7);
+    start.setDate(end.getDate() - 6); // 7 days including the selected date
     const endDateStr = end.toISOString().split('T')[0];
     const startDateStr = start.toISOString().split('T')[0];
 
-    const recentRecords = records.filter(r => r.date >= startDateStr && r.date <= endDateStr);
+    const recentRecords = records.filter(r =>
+      r.date >= startDateStr && r.date <= endDateStr &&
+      (selectedShift === 'All' || r.shift === selectedShift)
+    );
     const validAreas = AREAS.filter(a => a.section === selectedSection);
     const areaStats: Record<string, { scoreSum: number; maxSum: number }> = {};
     validAreas.forEach(a => (areaStats[a.id] = { scoreSum: 0, maxSum: 0 }));
@@ -146,7 +151,7 @@ export default function ChartsWidget({ records, selectedDate, selectedSection }:
         }]
       }
     };
-  }, [records, selectedDate, selectedSection]);
+  }, [records, selectedDate, selectedSection, selectedShift]);
 
   /* Vertical bar chart for area performance on mobile */
   const areaChartOptions: any = {
@@ -227,7 +232,7 @@ export default function ChartsWidget({ records, selectedDate, selectedSection }:
           7-Day Area Performance
         </h3>
         <p style={{ color: '#475569', fontSize: '12px', margin: '0 0 14px' }}>
-          {selectedSection} section · Last 7 days
+          {selectedSection} section · {selectedShift === 'All' ? 'All shifts' : `Shift ${selectedShift} (${SHIFT_TIMES[selectedShift]})`} · Last 7 days
         </p>
         <div className="chart-container-area">
           {!areaPerformanceData.hasAnyData ? (

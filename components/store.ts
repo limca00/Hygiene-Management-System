@@ -62,12 +62,47 @@ export function useStore() {
     loadData();
   }, []);
 
+  // Reload alerts and FPRs after the server has changed them.
+  // Never throws: the save that triggered it has already succeeded.
+  const refreshTickets = async () => {
+    try {
+      const [alertsRes, openFprsRes, closedFprsRes] = await Promise.all([
+        fetch(`${API_BASE_URL}/alerts`),
+        fetch(`${API_BASE_URL}/fprs?status=OPEN`),
+        fetch(`${API_BASE_URL}/fprs?status=CLOSED&limit=10`)
+      ]);
+      if (!alertsRes.ok || !openFprsRes.ok || !closedFprsRes.ok) {
+        throw new Error('One or more API requests failed');
+      }
+      const [alertsData, openFprsData, closedFprsData] = await Promise.all([
+        alertsRes.json(),
+        openFprsRes.json(),
+        closedFprsRes.json()
+      ]);
+      setAlerts(Array.isArray(alertsData) ? alertsData : []);
+      setFprs([
+        ...(Array.isArray(openFprsData) ? openFprsData : []),
+        ...(Array.isArray(closedFprsData) ? closedFprsData : [])
+      ]);
+    } catch (err) {
+      console.error('Failed to refresh alerts/FPRs:', err);
+    }
+  };
+
   const saveAudit = async (record: AuditRecord) => {
     try {
+      // Area name/section let the server build alerts for failed checkpoints
+      const payload = {
+        ...record,
+        areas: record.areas.map(a => {
+          const areaDef = AREAS.find(x => x.id === a.areaId);
+          return { ...a, areaName: areaDef?.name, section: areaDef?.section };
+        })
+      };
       const response = await fetch(`${API_BASE_URL}/audits`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify(record)
+        body: JSON.stringify(payload)
       });
       
       if (!response.ok) {
@@ -96,52 +131,8 @@ export function useStore() {
         return next;
       });
 
-      const newAlerts: PriorityAlert[] = [];
-      record.areas.forEach(areaAudit => {
-        const areaDef = AREAS.find(x => x.id === areaAudit.areaId);
-        if (!areaDef) return;
-        areaAudit.checkpoints.forEach(cp => {
-          if (cp.status === 'FAIL' || cp.status === 'PARTIAL') {
-            newAlerts.push({
-              id: `ALERT-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
-              recordId: record.id,
-              areaId: areaAudit.areaId,
-              areaName: areaDef.name,
-              section: areaDef.section,
-              date: record.date,
-              shift: record.shift,
-              auditor: record.auditor,
-              checkpointName: cp.name,
-              status: cp.status,
-              reason: cp.reason
-            });
-          }
-        });
-      });
-
-      if (newAlerts.length > 0) {
-        for (const alert of newAlerts) {
-          const alertResponse = await fetch(`${API_BASE_URL}/alerts`, {
-            method: 'POST',
-            headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify(alert)
-          });
-          if (alertResponse.ok) {
-            const savedAlert = await alertResponse.json();
-            setAlerts(prev => {
-              const idx = prev.findIndex(a => a.id === savedAlert.id);
-              if (idx >= 0) {
-                const newAlerts = [...prev];
-                newAlerts[idx] = savedAlert;
-                return newAlerts;
-              }
-              return [...prev, savedAlert];
-            });
-          } else {
-            console.error('Failed to save alert', alert);
-          }
-        }
-      }
+      // Server raised/cleared alerts and may have auto-closed FPRs
+      await refreshTickets();
       return savedRecord;
     } catch (err) {
       console.error('Fetch failed:', err);
@@ -155,8 +146,8 @@ export function useStore() {
 
   const addFpr = async (fpr: Omit<FPR, 'id' | 'fprId'>, alertId?: string) => {
     try {
-      const newFprId = fprs.length > 0 ? Math.max(...fprs.map(f => f.fprId)) + 1 : 1;
-      const newFpr = { ...fpr, id: `FPR-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`, fprId: newFprId, alertId };
+      // fprId (serial number) is assigned by the server
+      const newFpr = { ...fpr, id: `FPR-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`, alertId };
       
       const response = await fetch(`${API_BASE_URL}/fprs`, {
         method: 'POST',

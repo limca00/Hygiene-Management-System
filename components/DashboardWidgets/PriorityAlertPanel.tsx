@@ -1,5 +1,6 @@
 import React, { useState } from 'react';
 import { AlertCircle, PlusCircle, X } from 'lucide-react';
+import { SHIFT_TIMES, toLocalDateString } from '../../constants';
 
 export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }: any) {
   const [modalOpen, setModalOpen] = useState(false);
@@ -8,6 +9,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
   const [date, setDate] = useState('');
   const [assigneeError, setAssigneeError] = useState(false);
   const [dateError, setDateError] = useState(false);
+  const [isSaving, setIsSaving] = useState(false);
 
   const openAssignModal = (item: any) => {
     setTargetItem(item);
@@ -18,29 +20,37 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
     setModalOpen(true);
   };
 
-  const handleAssign = () => {
+  const handleAssign = async () => {
     const ae = !assignee.trim();
     const de = !date;
     setAssigneeError(ae);
     setDateError(de);
-    if (ae || de) return;
+    if (ae || de || isSaving) return;
 
-    onAssignFpr({
-      area: targetItem.areaName,
-      section: targetItem.section,
-      issue: `${targetItem.checkpointName} - ${targetItem.reason || 'No description provided'}`,
-      checkpointStatus: targetItem.status,
-      assignPerson: assignee,
-      targetDate: date,
-      status: 'OPEN',
-      actionTaken: '',
-      openDate: new Date().toISOString().split('T')[0],
-      closeDate: null,
-      shift: targetItem.shift,
-      auditor: targetItem.auditor,
-      date: targetItem.date,
-    }, targetItem.id);
-    setModalOpen(false);
+    setIsSaving(true);
+    try {
+      await onAssignFpr({
+        area: targetItem.areaName,
+        section: targetItem.section,
+        issue: `${targetItem.checkpointName} - ${targetItem.reason || 'No description provided'}`,
+        checkpointStatus: targetItem.status,
+        assignPerson: assignee,
+        targetDate: date,
+        status: 'OPEN',
+        actionTaken: '',
+        openDate: toLocalDateString(),
+        closeDate: null,
+        shift: targetItem.shift,
+        auditor: targetItem.auditor,
+        date: targetItem.date,
+      }, targetItem.id);
+      setModalOpen(false);
+    } catch (err) {
+      // Error toast already shown; keep the modal open so the input isn't lost
+      console.error(err);
+    } finally {
+      setIsSaving(false);
+    }
   };
 
   return (
@@ -132,7 +142,7 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
                 {/* Line 2: Section + Shift + Date */}
                 <div style={{ padding: '8px 14px', display: 'flex', flexWrap: 'wrap', gap: '6px', alignItems: 'center', borderBottom: '1px solid #0f1e2e' }}>
                   <span className="badge-section">{item.section}</span>
-                  <span className="badge-section">Shift {item.shift}</span>
+                  <span className="badge-section">Shift {item.shift} ({SHIFT_TIMES[item.shift as keyof typeof SHIFT_TIMES] ?? '—'})</span>
                   <span style={{ color: '#475569', fontSize: '12px', fontFamily: 'monospace' }}>{item.date}</span>
                 </div>
 
@@ -310,20 +320,21 @@ export default function PriorityAlertPanel({ items, chronicIssues, onAssignFpr }
               </button>
               <button
                 onClick={handleAssign}
+                disabled={isSaving}
                 style={{
                   flex: 2,
                   minHeight: '48px',
-                  backgroundColor: '#00bcd4',
+                  backgroundColor: isSaving ? '#94a3b8' : '#00bcd4',
                   border: 'none',
                   color: '#0d1b2a',
                   borderRadius: '10px',
                   fontSize: '15px',
                   fontWeight: 700,
-                  cursor: 'pointer',
+                  cursor: isSaving ? 'not-allowed' : 'pointer',
                   fontFamily: 'Inter, sans-serif',
                 }}
               >
-                Create Ticket
+                {isSaving ? 'Creating...' : 'Create Ticket'}
               </button>
             </div>
           </div>

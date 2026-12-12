@@ -2,6 +2,79 @@ import express from 'express';
 const router = express.Router();
 import Audit from '../models/Audit.js';
 import PriorityAlert from '../models/PriorityAlert.js';
+import Fpr from '../models/Fpr.js';
+
+const escapeRegex = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+
+// Find the FPR raised from an alert
+const findLinkedFpr = (alert) => {
+    const conditions = [{ alertId: alert.id }];
+    // FPRs created before alertId was stored on them
+    if (alert.areaName && alert.section && alert.date && alert.shift) {
+        conditions.push({
+            alertId: { $exists: false },
+            area: alert.areaName,
+            section: alert.section,
+            date: alert.date,
+            shift: alert.shift,
+            issue: new RegExp(`^${escapeRegex(alert.checkpointName)} - `)
+        });
+    }
+    return Fpr.findOne({ $or: conditions }).sort({ createdAt: -1 });
+};
+
+// Keep alerts and FPRs in step with the latest audit of each checkpoint
+const syncAlerts = async ({ date, shift, auditor, areas }) => {
+    const recordId = `${date}_${shift}_uid`;
+    const auditKey = `${date}${shift}`; // shifts sort P < Q < R
+
+    for (const area of areas) {
+        for (const cp of area.checkpoints) {
+            const key = { areaId: area.areaId, checkpointName: cp.name };
+
+            if (cp.status === 'PASS') {
+                // Passed: clear alerts from this and earlier audits, closing their FPRs
+                const alerts = await PriorityAlert.find(key);
+                for (const alert of alerts) {
+                    if (alert.date && `${alert.date}${alert.shift}` > auditKey) continue;
+                    if (alert.isAssigned) {
+                        const fpr = await findLinkedFpr(alert);
+                        if (fpr && fpr.status !== 'CLOSED') {
+                            fpr.status = 'CLOSED';
+                            fpr.actionTaken = `Passed in re-audit (${date}, Shift ${shift})`;
+                            fpr.closeDate = new Date().toISOString();
+                            await fpr.save();
+                        }
+                    }
+                    await alert.deleteOne();
+                }
+                continue;
+            }
+
+            let alert = await PriorityAlert.findOne({ recordId, ...key });
+            if (!alert) {
+                alert = new PriorityAlert({
+                    id: `ALERT-${Date.now()}-${Math.random().toString(36).substring(2, 9)}`,
+                    recordId,
+                    ...key,
+                    areaName: area.areaName,
+                    section: area.section,
+                    date,
+                    shift,
+                    auditor
+                });
+            } else if (alert.isAssigned) {
+                // Failed again: resurface only if its FPR is no longer open
+                const fpr = await findLinkedFpr(alert);
+                if (!fpr || fpr.status === 'CLOSED') alert.isAssigned = false;
+            }
+            alert.status = cp.status;
+            alert.reason = cp.reason;
+            alert.auditor = auditor;
+            await alert.save();
+        }
+    }
+};
 
 // Save or Update Audit Record
 router.post('/audits', async (req, res) => {
@@ -25,6 +98,7 @@ router.post('/audits', async (req, res) => {
             audit = new Audit({ id, date, shift, auditor, areas });
             await audit.save();
         }
+        await syncAlerts({ date, shift, auditor, areas });
         res.status(200).json(audit);
     } catch (err) {
         res.status(500).json({ error: err.message });

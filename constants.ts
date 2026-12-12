@@ -2,6 +2,32 @@ import { Area, CheckpointName } from './types';
 
 export const SECTIONS = ['BISCUIT', 'PC', 'COMMON', 'UTILITY'] as const;
 
+export type Shift = 'P' | 'Q' | 'R';
+
+export const SHIFT_TIMES: Record<Shift, string> = {
+  P: '6 AM–2 PM',
+  Q: '2 PM–10 PM',
+  R: '10 PM–6 AM',
+};
+
+// YYYY-MM-DD in the device's local time (toISOString would give the UTC date)
+export const toLocalDateString = (d: Date = new Date()): string => {
+  const mm = String(d.getMonth() + 1).padStart(2, '0');
+  const dd = String(d.getDate()).padStart(2, '0');
+  return `${d.getFullYear()}-${mm}-${dd}`;
+};
+
+// Shift running at the given time, dated by the day the shift started
+// (R shift between midnight and 6 AM belongs to the previous day)
+export const getCurrentShift = (now: Date = new Date()): { date: string; shift: Shift } => {
+  const hour = now.getHours();
+  if (hour >= 6 && hour < 14) return { date: toLocalDateString(now), shift: 'P' };
+  if (hour >= 14 && hour < 22) return { date: toLocalDateString(now), shift: 'Q' };
+  const shiftStart = new Date(now);
+  if (hour < 6) shiftStart.setDate(shiftStart.getDate() - 1);
+  return { date: toLocalDateString(shiftStart), shift: 'R' };
+};
+
 export const CHECKPOINTS: { name: CheckpointName; weightage: number }[] = [
   { name: 'Manpower Skill', weightage: 0.15 },
   { name: 'Cleaning Schedule Followed', weightage: 0.30 },

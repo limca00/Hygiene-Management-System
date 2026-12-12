@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { AuditRecord, FPR, PriorityAlert } from '../types';
-import { SECTIONS, AREAS, CHECKPOINTS } from '../constants';
+import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift } from '../constants';
 import { BarChart3, AlertCircle, History, Sparkles } from 'lucide-react';
 import PriorityAlertPanel from './DashboardWidgets/PriorityAlertPanel';
 import FPRTracker from './DashboardWidgets/FPRTracker';
@@ -13,9 +13,8 @@ interface DashboardProps {
   records: AuditRecord[];
   fprs: FPR[];
   alerts: PriorityAlert[];
-  onUpdateFpr: (id: string, updates: Partial<FPR>) => void;
-  onAddFpr: (fpr: Omit<FPR, 'id' | 'fprId'>, alertId?: string) => void;
-  onRemoveAlert: (id: string) => void;
+  onUpdateFpr: (id: string, updates: Partial<FPR>) => Promise<void>;
+  onAddFpr: (fpr: Omit<FPR, 'id' | 'fprId'>, alertId?: string) => Promise<void>;
   apiConnected: boolean;
   cobwebSchedules: any[];
   cobwebAudits: any[];
@@ -27,15 +26,14 @@ export default function Dashboard({
   fprs, 
   alerts, 
   onUpdateFpr, 
-  onAddFpr, 
-  onRemoveAlert, 
+  onAddFpr,
   apiConnected,
   cobwebSchedules,
   cobwebAudits,
   onSaveCobwebAudit
 }: DashboardProps) {
-  const [currentDate, setCurrentDate] = useState(new Date().toISOString().split('T')[0]);
-  const [currentShift, setCurrentShift] = useState<'P' | 'Q' | 'R'>('P');
+  const [currentDate, setCurrentDate] = useState(() => getCurrentShift().date);
+  const [currentShift, setCurrentShift] = useState<'All' | 'P' | 'Q' | 'R'>('All');
   const [currentSection, setCurrentSection] = useState<any>('BISCUIT');
   const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'history' | 'cobweb'>('analytics');
 
@@ -43,10 +41,10 @@ export default function Dashboard({
 
   const today = new Date().toLocaleDateString('en-IN', { weekday: 'short', day: 'numeric', month: 'short', year: 'numeric' });
 
-  // Filter records for Charts
+  // Records for the selected date and shift
   const selectedDateRecords = useMemo(() => {
-    return records.filter(r => r.date === currentDate);
-  }, [records, currentDate]);
+    return records.filter(r => r.date === currentDate && (currentShift === 'All' || r.shift === currentShift));
+  }, [records, currentDate, currentShift]);
 
   // Section Health
   const sectionHealth = useMemo(() => {
@@ -87,7 +85,9 @@ export default function Dashboard({
 
   // Priority Alerts
   const priorityItems = useMemo(() => {
-    let filteredItems = alerts.filter(i => i.section === currentSection);
+    let filteredItems = alerts.filter(i =>
+      i.section === currentSection && (currentShift === 'All' || i.shift === currentShift)
+    );
     filteredItems.sort((a, b) => {
       if (a.status === 'FAIL' && b.status === 'PARTIAL') return -1;
       if (a.status === 'PARTIAL' && b.status === 'FAIL') return 1;
@@ -96,7 +96,21 @@ export default function Dashboard({
       return a.shift.localeCompare(b.shift);
     });
     return filteredItems;
-  }, [alerts, currentSection]);
+  }, [alerts, currentSection, currentShift]);
+
+  const sectionChips = (
+    <div className="section-chips-row">
+      {SECTIONS.map(s => (
+        <button
+          key={s}
+          className={`section-chip ${currentSection === s ? 'active' : ''}`}
+          onClick={() => setCurrentSection(s)}
+        >
+          {s}
+        </button>
+      ))}
+    </div>
+  );
 
   // Chronic Issues
   const chronicIssues = useMemo(() => {
@@ -161,27 +175,6 @@ export default function Dashboard({
               {today}
             </p>
           </div>
-          <button
-            onClick={() => {
-              if (window.confirm('Reset all data? This cannot be undone.')) {
-                localStorage.clear();
-                window.location.reload();
-              }
-            }}
-            style={{
-              backgroundColor: 'rgba(239,68,68,0.1)',
-              border: '1.5px solid #ef4444',
-              color: '#ef4444',
-              borderRadius: '8px',
-              padding: '6px 12px',
-              fontSize: '13px',
-              fontWeight: 700,
-              cursor: 'pointer',
-              fontFamily: 'Inter, sans-serif',
-            }}
-          >
-            Reset DB
-          </button>
         </div>
 
         {/* Navigation Tabs */}
@@ -279,13 +272,18 @@ export default function Dashboard({
                       Shift
                     </label>
                     <div className="shift-toggle-group">
-                      {(['P', 'Q', 'R'] as const).map(s => (
+                      {(['All', 'P', 'Q', 'R'] as const).map(s => (
                         <button
                           key={s}
                           className={`shift-toggle-btn ${currentShift === s ? 'active' : ''}`}
                           onClick={() => setCurrentShift(s)}
                         >
-                          {s} Shift
+                          {s === 'All' ? 'All' : (
+                            <>
+                              <span>{s} Shift</span>
+                              <span className="shift-time">{SHIFT_TIMES[s]}</span>
+                            </>
+                          )}
                         </button>
                       ))}
                     </div>
@@ -296,17 +294,7 @@ export default function Dashboard({
                     <label style={{ display: 'block', fontSize: '12px', color: '#64748b', fontWeight: 600, marginBottom: '6px', textTransform: 'uppercase', letterSpacing: '0.05em' }}>
                       Section
                     </label>
-                    <div className="section-chips-row">
-                      {SECTIONS.map(s => (
-                        <button
-                          key={s}
-                          className={`section-chip ${currentSection === s ? 'active' : ''}`}
-                          onClick={() => setCurrentSection(s)}
-                        >
-                          {s}
-                        </button>
-                      ))}
-                    </div>
+                    {sectionChips}
                   </div>
                 </div>
 
@@ -361,17 +349,18 @@ export default function Dashboard({
                 <SectionHealthCards
                   health={sectionHealth}
                   activeSection={currentSection}
-                  selectedDate={currentDate}
+                  selectedDate={currentShift === 'All' ? currentDate : `${currentDate} · Shift ${currentShift} (${SHIFT_TIMES[currentShift]})`}
                   onSectionClick={(s: string) => setCurrentSection(s)}
                 />
 
                 <div className="divider" style={{ marginTop: '20px' }} />
 
                 {/* ── CHARTS ── */}
-                <ChartsWidget 
-                  records={records} 
-                  selectedDate={currentDate} 
-                  selectedSection={currentSection} 
+                <ChartsWidget
+                  records={records}
+                  selectedDate={currentDate}
+                  selectedSection={currentSection}
+                  selectedShift={currentShift}
                 />
               </>
             )}
@@ -379,13 +368,11 @@ export default function Dashboard({
             {/* ════════ TICKETS TAB ════════ */}
             {activeTab === 'tickets' && (
               <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {sectionChips}
                 <PriorityAlertPanel
                   items={priorityItems}
                   chronicIssues={chronicIssues}
-                  onAssignFpr={(fprData: any, alertId: string) => {
-                    onAddFpr(fprData, alertId);
-                    onRemoveAlert(alertId);
-                  }}
+                  onAssignFpr={onAddFpr /* removes the alert only once the FPR is saved */}
                 />
                 <FPRTracker fprs={fprs} onUpdate={onUpdateFpr} selectedSection={currentSection} />
               </div>
@@ -393,7 +380,10 @@ export default function Dashboard({
 
             {/* ════════ HISTORY TAB ════════ */}
             {activeTab === 'history' && (
-              <AuditHistoryTable records={records} selectedSection={currentSection} />
+              <div style={{ display: 'flex', flexDirection: 'column', gap: '20px' }}>
+                {sectionChips}
+                <AuditHistoryTable records={records} selectedSection={currentSection} />
+              </div>
             )}
 
             {/* ════════ COBWEB TAB ════════ */}

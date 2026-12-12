@@ -83,13 +83,14 @@ export default function App() {
 
   const scrollToTop = () => window.scrollTo({ top: 0, behavior: 'smooth' });
 
-  /* ---- Wrapped handlers with toast feedback ---- */
+  /* ---- Wrapped handlers with toast feedback ----
+     Errors are re-thrown so callers keep their form open and don't treat a failed save as done. */
   const handleSaveAudit = useCallback(async (record: any) => {
     try {
       await saveAudit(record);
-      showToast('✅ Area audit saved successfully', 'success');
     } catch (err) {
       showToast('❌ Failed to save. Please check your connection.', 'error');
+      throw err;
     }
   }, [saveAudit, showToast]);
 
@@ -100,6 +101,7 @@ export default function App() {
       showToast(`📋 FPR assigned to ${fprData.assignPerson}`, 'info');
     } catch (err) {
       showToast('❌ Failed to assign FPR', 'error');
+      throw err;
     }
   }, [addFpr, removeAlert, showToast]);
 
@@ -111,12 +113,9 @@ export default function App() {
       }
     } catch (err) {
       showToast('❌ Failed to update FPR', 'error');
+      throw err;
     }
   }, [updateFpr, showToast]);
-
-  const handleRemoveAlert = useCallback((id: string) => {
-    removeAlert(id);
-  }, [removeAlert]);
 
   const handleSaveCobwebAudit = useCallback(async (auditData: any) => {
     try {
@@ -124,6 +123,7 @@ export default function App() {
       showToast('✅ Cobweb audit saved successfully', 'success');
     } catch (err) {
       showToast('❌ Failed to save cobweb audit', 'error');
+      throw err;
     }
   }, [saveCobwebAudit, showToast]);
 
@@ -149,7 +149,6 @@ export default function App() {
               alerts={alerts}
               onUpdateFpr={handleUpdateFpr}
               onAddFpr={handleAddFpr}
-              onRemoveAlert={handleRemoveAlert}
               apiConnected={apiConnected}
               cobwebSchedules={cobwebSchedules}
               cobwebAudits={cobwebAudits}

@@ -2,12 +2,33 @@ import express from 'express';
 const router = express.Router();
 import Fpr from '../models/Fpr.js';
 import PriorityAlert from '../models/PriorityAlert.js';
+import Counter from '../models/Counter.js';
+
+// Atomically allocate the next FPR serial number
+const nextFprId = async () => {
+    if (!(await Counter.exists({ _id: 'fprId' }))) {
+        // First use: continue numbering from the highest existing FPR
+        const last = await Fpr.findOne().sort({ fprId: -1 }).select('fprId');
+        try {
+            await Counter.create({ _id: 'fprId', seq: last ? last.fprId : 0 });
+        } catch (err) {
+            if (err.code !== 11000) throw err; // another request seeded it first
+        }
+    }
+    const counter = await Counter.findByIdAndUpdate(
+        'fprId',
+        { $inc: { seq: 1 } },
+        { returnDocument: 'after' }
+    );
+    return counter.seq;
+};
 
 // Create FPR
 router.post('/fprs', async (req, res) => {
     try {
-        const { alertId, ...fprData } = req.body;
-        const fpr = new Fpr(fprData);
+        // fprId is always assigned by the server, never trusted from the client
+        const { alertId, fprId, ...fprData } = req.body;
+        const fpr = new Fpr({ ...fprData, alertId, fprId: await nextFprId() });
         await fpr.save();
         
         if (alertId) {

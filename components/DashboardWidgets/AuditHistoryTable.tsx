@@ -1,7 +1,7 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import { Archive, FilterX } from 'lucide-react';
 import { AuditRecord } from '../../types';
-import { AREAS, CHECKPOINTS } from '../../constants';
+import { AREAS, CHECKPOINTS, SHIFT_TIMES, toLocalDateString } from '../../constants';
 
 export default function AuditHistoryTable({ records, selectedSection }: {
   records: AuditRecord[];
@@ -9,8 +9,8 @@ export default function AuditHistoryTable({ records, selectedSection }: {
 }) {
   const thirtyDaysAgo = new Date();
   thirtyDaysAgo.setDate(thirtyDaysAgo.getDate() - 30);
-  const defaultFrom = thirtyDaysAgo.toISOString().split('T')[0];
-  const defaultTo = new Date().toISOString().split('T')[0];
+  const defaultFrom = toLocalDateString(thirtyDaysAgo);
+  const defaultTo = toLocalDateString();
 
   const [fromDate, setFromDate] = useState(defaultFrom);
   const [toDate, setToDate] = useState(defaultTo);
@@ -19,6 +19,9 @@ export default function AuditHistoryTable({ records, selectedSection }: {
   const [shiftFilter, setShiftFilter] = useState<'All' | 'P' | 'Q' | 'R'>('All');
 
   const validAreas = useMemo(() => AREAS.filter(a => a.section === selectedSection), [selectedSection]);
+
+  // An area from the previous section would match nothing
+  useEffect(() => { setSelectedAreaId('ALL'); }, [selectedSection]);
 
   const filteredRows = useMemo(() => {
     let rows = records.flatMap(record => {
@@ -130,9 +133,16 @@ export default function AuditHistoryTable({ records, selectedSection }: {
                   fontWeight: 700,
                   cursor: 'pointer',
                   fontFamily: 'Inter, sans-serif',
+                  display: 'flex',
+                  flexDirection: 'column',
+                  alignItems: 'center',
+                  justifyContent: 'center',
+                  gap: '1px',
+                  padding: '4px 2px',
                 }}
               >
-                {s}
+                <span>{s}</span>
+                {s !== 'All' && <span className="shift-time">{SHIFT_TIMES[s]}</span>}
               </button>
             ))}
           </div>
@@ -184,7 +194,7 @@ export default function AuditHistoryTable({ records, selectedSection }: {
                   <div style={{ display: 'flex', gap: '8px', alignItems: 'center', flexWrap: 'wrap' }}>
                     <span style={{ fontSize: '12px', fontFamily: 'monospace', color: '#64748b' }}>{row.date}</span>
                     <span style={{ fontSize: '12px', fontWeight: 700, color: '#475569', backgroundColor: '#1a2a3a', padding: '1px 6px', borderRadius: '4px' }}>
-                      Shift {row.shift}
+                      Shift {row.shift} ({SHIFT_TIMES[row.shift]})
                     </span>
                     <span style={{ fontSize: '12px', color: '#64748b' }}>{row.auditor}</span>
                   </div>

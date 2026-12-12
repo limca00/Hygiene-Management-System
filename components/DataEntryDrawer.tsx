@@ -1,6 +1,6 @@
 import React, { useState, useMemo } from 'react';
 import { ArrowLeft, CheckCircle2, ChevronRight } from 'lucide-react';
-import { SECTIONS, AREAS, CHECKPOINTS } from '../constants';
+import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift } from '../constants';
 import { SectionName, CheckpointResult, AreaAudit, CheckpointStatus } from '../types';
 
 interface GeneralInfo {
@@ -11,7 +11,7 @@ interface GeneralInfo {
 
 interface Props {
   onClose: () => void;
-  onSave: (record: any) => void;
+  onSave: (record: any) => Promise<void>;
   onAddFpr: (fprData: any) => void;
   showToast?: (msg: string, type?: 'success' | 'error' | 'info') => void;
 }
@@ -21,11 +21,11 @@ const areaCompletedInSession = new Set<string>();
 
 export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }: Props) {
   const [step, setStep] = useState(1);
-  const [info, setInfo] = useState<GeneralInfo>({
-    date: new Date().toISOString().split('T')[0],
-    shift: 'P',
+  // Default to the shift running now (R after midnight keeps the previous day's date)
+  const [info, setInfo] = useState<GeneralInfo>(() => ({
+    ...getCurrentShift(),
     auditor: '',
-  });
+  }));
 
   const [selectedSection, setSelectedSection] = useState<SectionName | null>(null);
   const [selectedAreaId, setSelectedAreaId] = useState<string | null>(null);
@@ -155,8 +155,8 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
       showToast?.(`✅ ${currentArea?.name} audit saved`, 'success');
       setStep(3);
     } catch (err) {
+      // Error toast already shown by the save handler; stay on this step so nothing is lost
       console.error(err);
-      showToast?.('Failed to save audit', 'error');
     } finally {
       setIsSaving(false);
     }
@@ -264,7 +264,8 @@ export default function DataEntryDrawer({ onClose, onSave, onAddFpr, showToast }
                     className={`shift-toggle-btn ${info.shift === s ? 'active' : ''}`}
                     onClick={() => setInfo({ ...info, shift: s })}
                   >
-                    {s} Shift
+                    <span>{s} Shift</span>
+                    <span className="shift-time">{SHIFT_TIMES[s]}</span>
                   </button>
                 ))}
               </div>
