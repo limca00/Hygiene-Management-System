@@ -46,12 +46,9 @@ export default function App() {
     saveAudit, 
     addFpr, 
     updateFpr, 
-    removeAlert, 
+    removeAlerts, 
     isLoading, 
-    apiConnected, 
-    cobwebSchedules, 
-    cobwebAudits, 
-    saveCobwebAudit 
+    apiConnected
   } = useStore();
   const [isDrawerOpen, setIsDrawerOpen] = useState(false);
   const [showBackToTop, setShowBackToTop] = useState(false);
@@ -94,16 +91,24 @@ export default function App() {
     }
   }, [saveAudit, showToast]);
 
-  const handleAddFpr = useCallback(async (fprData: any, alertId?: string) => {
-    try {
-      await addFpr(fprData, alertId);
-      if (alertId) removeAlert(alertId);
-      showToast(`📋 FPR assigned to ${fprData.assignPerson}`, 'info');
-    } catch (err) {
-      showToast('❌ Failed to assign FPR', 'error');
-      throw err;
+  // Creates one FPR per assignment (one, or several via bulk assign).
+  // Returns the indexes that failed so the dialog can keep just those open.
+  const handleAssignFprs = useCallback(async (assignments: { fprData: any; alertIds: string[] }[]) => {
+    const failed: number[] = [];
+    for (const [i, { fprData, alertIds }] of assignments.entries()) {
+      try {
+        await addFpr(fprData, alertIds);
+        removeAlerts(alertIds);
+      } catch (err) {
+        failed.push(i);
+      }
     }
-  }, [addFpr, removeAlert, showToast]);
+    const saved = assignments.length - failed.length;
+    const person = assignments[0]?.fprData.assignPerson;
+    if (saved > 0) showToast(saved === 1 ? `📋 FPR assigned to ${person}` : `📋 ${saved} FPRs assigned to ${person}`, 'info');
+    if (failed.length > 0) showToast(failed.length === 1 ? '❌ Failed to assign FPR' : `❌ Failed to assign ${failed.length} FPRs`, 'error');
+    return failed;
+  }, [addFpr, removeAlerts, showToast]);
 
   const handleUpdateFpr = useCallback(async (id: string, updates: any) => {
     try {
@@ -117,15 +122,6 @@ export default function App() {
     }
   }, [updateFpr, showToast]);
 
-  const handleSaveCobwebAudit = useCallback(async (auditData: any) => {
-    try {
-      await saveCobwebAudit(auditData);
-      showToast('✅ Cobweb audit saved successfully', 'success');
-    } catch (err) {
-      showToast('❌ Failed to save cobweb audit', 'error');
-      throw err;
-    }
-  }, [saveCobwebAudit, showToast]);
 
   return (
     <ToastContext.Provider value={{ showToast }}>
@@ -148,11 +144,8 @@ export default function App() {
               fprs={fprs}
               alerts={alerts}
               onUpdateFpr={handleUpdateFpr}
-              onAddFpr={handleAddFpr}
+              onAssignFprs={handleAssignFprs}
               apiConnected={apiConnected}
-              cobwebSchedules={cobwebSchedules}
-              cobwebAudits={cobwebAudits}
-              onSaveCobwebAudit={handleSaveCobwebAudit}
             />
 
         {/* Floating FAB — Data Entry */}
@@ -210,7 +203,6 @@ export default function App() {
               <DataEntryDrawer
                 onClose={() => setIsDrawerOpen(false)}
                 onSave={handleSaveAudit}
-                onAddFpr={handleAddFpr}
                 showToast={showToast}
               />
             )}
