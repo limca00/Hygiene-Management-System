@@ -61,6 +61,7 @@ export interface FPR {
   checkpointName?: string; // missing on FPRs created before it was stored; see getFprCheckpoint
   remarks?: string;
   createdAt?: string;
+  updatedAt?: string;
   alertIds?: string[];
   repeatCount?: number;   // failures seen again while this FPR was open
   lastSeenDate?: string;

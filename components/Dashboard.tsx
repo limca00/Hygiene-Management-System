@@ -1,13 +1,14 @@
 import React, { useState, useMemo } from 'react';
 import { AuditRecord, FPR, PriorityAlert } from '../types';
 import { SECTIONS, AREAS, CHECKPOINTS, SHIFT_TIMES, getCurrentShift, getFprCheckpoint } from '../constants';
-import { BarChart3, AlertCircle, History, FileText, ClipboardList } from 'lucide-react';
+import { BarChart3, AlertCircle, History, FileText, ClipboardList, CheckCircle2 } from 'lucide-react';
 import PriorityAlertPanel, { AlertGroup, FprAssignment } from './DashboardWidgets/PriorityAlertPanel';
 import FPRTracker from './DashboardWidgets/FPRTracker';
 import SectionHealthCards from './DashboardWidgets/SectionHealthCards';
 import ChartsWidget from './DashboardWidgets/ChartsWidget';
 import AuditHistoryTable from './DashboardWidgets/AuditHistoryTable';
 import ReportsTab from './DashboardWidgets/ReportsTab';
+import CompletedTab from './DashboardWidgets/CompletedTab';
 import TicketFilterBar, { TicketFilters, DEFAULT_TICKET_FILTERS, matchesTicketFilters } from './DashboardWidgets/TicketFilterBar';
 
 const FPR_DEFAULTS: TicketFilters = { ...DEFAULT_TICKET_FILTERS, status: 'PENDING' };
@@ -32,7 +33,7 @@ export default function Dashboard({
   const [currentDate, setCurrentDate] = useState(() => getCurrentShift().date);
   const [currentShift, setCurrentShift] = useState<'All' | 'P' | 'Q' | 'R'>('All');
   const [currentSection, setCurrentSection] = useState<any>('BISCUIT');
-  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'fprs' | 'history' | 'reports'>('analytics');
+  const [activeTab, setActiveTab] = useState<'analytics' | 'tickets' | 'fprs' | 'completed' | 'history' | 'reports'>('analytics');
   const [ticketFilters, setTicketFilters] = useState<TicketFilters>(DEFAULT_TICKET_FILTERS);
   const [fprFilters, setFprFilters] = useState<TicketFilters>(FPR_DEFAULTS);
 
@@ -226,6 +227,7 @@ export default function Dashboard({
             { id: 'analytics', label: 'Analytics', icon: <BarChart3 size={16} /> },
             { id: 'tickets', label: 'Tickets', icon: <AlertCircle size={16} /> },
             { id: 'fprs', label: 'FPRs', icon: <ClipboardList size={16} /> },
+            { id: 'completed', label: 'Closed', icon: <CheckCircle2 size={16} /> },
             { id: 'history', label: 'History', icon: <History size={16} /> },
             { id: 'reports', label: 'Reports', icon: <FileText size={16} /> }
           ].map(t => (
@@ -379,6 +381,9 @@ export default function Dashboard({
             <FPRTracker fprs={filteredFprs} onUpdate={onUpdateFpr} />
           </div>
         )}
+
+        {/* ════════ COMPLETED TAB (closed FPR log) ════════ */}
+        {activeTab === 'completed' && <CompletedTab fprs={fprs} />}
 
         {/* ════════ HISTORY TAB ════════ */}
         {activeTab === 'history' && (
