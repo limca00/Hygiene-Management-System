@@ -76,8 +76,9 @@ router.put('/fprs/:id', async (req, res) => {
         const fpr = await Fpr.findOneAndUpdate(
             { id: req.params.id },
             req.body,
-            { new: true }
+            { returnDocument: 'after' }
         );
+        if (!fpr) return res.status(404).json({ error: `FPR ${req.params.id} not found` });
         res.status(200).json(fpr);
     } catch (err) {
         res.status(500).json({ error: err.message });
@@ -94,8 +95,10 @@ router.patch('/fprs/:id/close', async (req, res) => {
                 actionTaken: req.body.actionTaken || 'Closed via dashboard',
                 closeDate: req.body.closeDate || new Date().toISOString()
             },
-            { new: true }
+            { returnDocument: 'after' }
         );
+        // Never report success for an FPR that wasn't updated
+        if (!fpr) return res.status(404).json({ error: `FPR ${req.params.id} not found` });
         res.status(200).json(fpr);
     } catch (err) {
         res.status(500).json({ error: err.message });

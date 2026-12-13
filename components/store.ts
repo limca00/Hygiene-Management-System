@@ -179,6 +179,9 @@ export function useStore() {
       }
       
       const updatedFpr = await response.json();
+      if (!updatedFpr || (updates.status === 'CLOSED' && updatedFpr.status !== 'CLOSED')) {
+        throw new Error(`FPR ${id} was not updated on the server`);
+      }
       setFprs(prev => prev.map(f => f.id === id ? { ...f, ...updatedFpr } : f));
       return updatedFpr;
     } catch (err) {
